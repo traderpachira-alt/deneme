@@ -1,5 +1,5 @@
 import { corner, DIRS, hexToPixel, SQRT3 } from './hex';
-import type { Cell, Game, Region } from './game';
+import type { Game, Region } from './game';
 import { COLORS, type Tile } from './tiles';
 
 // ---- Effects --------------------------------------------------------------
@@ -44,8 +44,10 @@ export interface Ghost {
   tile: Tile;
 }
 
-const BG = '#15293b';
-const GOLD = '#f6c453';
+const BG = '#0b0b0b';
+const SLOT_EMPTY = '#232323';
+const SLOT_LOCKED = '#151515';
+const ACCENT = '#b9dc72';
 
 function easeOutBack(t: number): number {
   const c1 = 1.70158;
@@ -109,6 +111,8 @@ export class Renderer {
   private patternSize = 0;
   private lastFrame = 0;
   private patterns: (CanvasPattern | null)[] = [];
+  /** Colour-blind aid: textured terrains (off by default, toggled in the help card). */
+  patternsOn = localStorage.getItem('sheqil.patterns') === '1';
   private particles: Particle[] = [];
   private popups: Popup[] = [];
   private flashes: Flash[] = [];
@@ -291,7 +295,7 @@ export class Renderer {
     }
 
     this.drawZoneLines(game);
-    for (const c of game.cells.values()) if (c.tile) this.drawShadow(c);
+    this.drawPlaceholders(game);
     for (const c of game.cells.values()) if (c.tile) this.drawTile(c, c.tile, c.scored, 1, this.placeScale(c.k));
     this.drawFlashes(game);
     this.drawGhosts(ghosts, target);
@@ -307,11 +311,12 @@ export class Renderer {
     const pulse = 0.5 + 0.5 * Math.sin(this.now / 260);
     for (const g of ghosts) {
       const hit = g.k === target;
-      this.drawTile(g, g.tile, null, hit ? 0.95 : 0.26 + 0.08 * pulse, hit ? 1 : 0.9);
+      this.drawTile(g, g.tile, null, hit ? 1 : 0.3 + 0.1 * pulse, 1);
+      if (!hit) continue;
       const { x, y } = this.center(g.q, g.r);
-      this.hexPath(x, y, this.size * (hit ? 1.02 : 0.9));
-      ctx.lineWidth = hit ? 3 : 1.5;
-      ctx.strokeStyle = hit ? '#ffffff' : `rgba(255,255,255,${0.35 + 0.2 * pulse})`;
+      roundedHexPath(ctx, x, y, this.size * TILE_SCALE);
+      ctx.lineWidth = 2.5;
+      ctx.strokeStyle = '#ffffff';
       ctx.stroke();
     }
   }
@@ -345,83 +350,23 @@ export class Renderer {
     return 0.55 + 0.45 * easeOutBack(Math.max(0, t));
   }
 
-  private hexPath(x: number, y: number, s: number): void {
+  /** Dark slots on the empty cells next to the shape: where the next tile can go. */
+  private drawPlaceholders(game: Game): void {
     const ctx = this.ctx;
-    ctx.beginPath();
-    for (let i = 0; i < 6; i++) {
-      const p = corner(i, s);
-      if (i === 0) ctx.moveTo(x + p.x, y + p.y);
-      else ctx.lineTo(x + p.x, y + p.y);
-    }
-    ctx.closePath();
-  }
-
-  private drawShadow(c: Cell): void {
-    const { x, y } = this.center(c.q, c.r);
-    this.hexPath(x, y + this.size * 0.12, this.size * 0.98);
-    this.ctx.fillStyle = 'rgba(0,0,0,0.35)';
-    this.ctx.fill();
-  }
-
-  /** Draw a tile's six wedges. `scored` brightens closed regions. */
-  drawTile(c: { q: number; r: number }, tile: Tile, scored: boolean[] | null, alpha: number, scale: number, at?: { x: number; y: number }): void {
-    const ctx = this.ctx;
-    const { x, y } = at ?? this.center(c.q, c.r);
-    const s = this.size * scale;
-    ctx.save();
-    ctx.globalAlpha = alpha;
-    for (let w = 0; w < 6; w++) {
-      const a = corner(w, s);
-      const b = corner(w + 1, s);
-      const col = COLORS[tile[w]];
-      ctx.beginPath();
-      ctx.moveTo(x, y);
-      ctx.lineTo(x + a.x, y + a.y);
-      ctx.lineTo(x + b.x, y + b.y);
-      ctx.closePath();
-      const done = scored?.[w];
-      ctx.fillStyle = col.base;
+    for (const c of game.cells.values()) {
+      if (c.tile || !DIRS.some((d) => game.cellAt(c.q + d.q, c.r + d.r)?.tile)) continue;
+      const { x, y } = this.center(c.q, c.r);
+      roundedHexPath(ctx, x, y, this.size * TILE_SCALE);
+      ctx.fillStyle = game.zones[c.zone].unlocked ? SLOT_EMPTY : SLOT_LOCKED;
       ctx.fill();
-      // Wedges seamed with the same colour on both sides read as one region: tiny overlap stroke hides AA gaps.
-      ctx.strokeStyle = col.base;
-      ctx.lineWidth = 0.8;
-      ctx.stroke();
-      const pat = this.patterns[tile[w]];
-      if (pat) {
-        pat.setTransform(new DOMMatrix().scale(1 / this.dpr));
-        ctx.fillStyle = pat;
-        ctx.fill();
-      }
-      if (scored && !done) {
-        // Open (unscored) wedges are muted, closed regions shine.
-        ctx.fillStyle = 'rgba(16,30,46,0.28)';
-        ctx.fill();
-      } else if (done) {
-        const gr = ctx.createLinearGradient(x, y - s, x, y + s);
-        gr.addColorStop(0, 'rgba(255,255,255,0.18)');
-        gr.addColorStop(1, 'rgba(255,255,255,0)');
-        ctx.fillStyle = gr;
-        ctx.fill();
-      }
     }
-    // seams between different colours inside the tile
-    ctx.lineWidth = Math.max(1, s * 0.035);
-    ctx.strokeStyle = 'rgba(10,20,30,0.45)';
-    for (let w = 0; w < 6; w++) {
-      if (tile[w] !== tile[(w + 1) % 6]) {
-        const p = corner(w + 1, s);
-        ctx.beginPath();
-        ctx.moveTo(x, y);
-        ctx.lineTo(x + p.x, y + p.y);
-        ctx.stroke();
-      }
-    }
-    // rim
-    this.hexPath(x, y, s);
-    ctx.lineWidth = Math.max(1, s * 0.03);
-    ctx.strokeStyle = 'rgba(10,20,30,0.35)';
-    ctx.stroke();
-    ctx.restore();
+  }
+
+  /** Draw a placed or ghost tile. Open (unscored) wedges are dimmed so closed regions stand out. */
+  drawTile(c: { q: number; r: number }, tile: Tile, scored: boolean[] | null, alpha: number, scale: number, at?: { x: number; y: number }): void {
+    const { x, y } = at ?? this.center(c.q, c.r);
+    const fade = alpha < 1 ? { into: SLOT_EMPTY, amount: 1 - alpha } : undefined;
+    paintTile(this.ctx, x, y, this.size * scale * TILE_SCALE, tile, scored, this.patternsOn ? this.patterns : null, this.dpr, fade);
   }
 
   private drawZoneLines(game: Game): void {
@@ -441,15 +386,15 @@ export class Renderer {
         ctx.moveTo(x + a.x, y + a.y);
         ctx.lineTo(x + b.x, y + b.y);
         if (!outer) {
-          ctx.strokeStyle = 'rgba(255,255,255,0.16)';
+          ctx.strokeStyle = 'rgba(255,255,255,0.1)';
           ctx.lineWidth = 1.5;
           ctx.setLineDash([]);
         } else if (outer.unlocked) {
-          ctx.strokeStyle = 'rgba(246,196,83,0.7)';
-          ctx.lineWidth = 2;
+          ctx.strokeStyle = 'rgba(185,220,114,0.35)';
+          ctx.lineWidth = 1.5;
           ctx.setLineDash([]);
         } else {
-          ctx.strokeStyle = 'rgba(200,215,230,0.3)';
+          ctx.strokeStyle = 'rgba(255,255,255,0.14)';
           ctx.lineWidth = 1.5;
           ctx.setLineDash([4, 6]);
         }
@@ -469,12 +414,12 @@ export class Renderer {
       const r = Math.min(16, Math.max(10, this.size * 0.36));
       ctx.beginPath();
       ctx.arc(bx, by, r, 0, Math.PI * 2);
-      ctx.fillStyle = z.unlocked ? GOLD : '#41566b';
+      ctx.fillStyle = z.unlocked ? '#26301a' : '#1c1c1c';
       ctx.fill();
-      ctx.lineWidth = 2;
-      ctx.strokeStyle = '#0d1e2e';
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = z.unlocked ? 'rgba(185,220,114,0.7)' : '#333';
       ctx.stroke();
-      ctx.fillStyle = z.unlocked ? '#3a2600' : '#d8e2ec';
+      ctx.fillStyle = z.unlocked ? ACCENT : '#8a8a8a';
       ctx.font = `700 ${Math.round(r * 0.95)}px system-ui, sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
@@ -540,9 +485,9 @@ export class Renderer {
       ctx.textBaseline = 'middle';
       ctx.font = `900 ${fs}px system-ui, sans-serif`;
       ctx.lineWidth = 5;
-      ctx.strokeStyle = '#0d1e2e';
+      ctx.strokeStyle = BG;
       ctx.strokeText(p.text, px, py - rise);
-      ctx.fillStyle = p.big ? GOLD : '#ffffff';
+      ctx.fillStyle = p.big ? ACCENT : '#ffffff';
       ctx.fillText(p.text, px, py - rise);
       ctx.font = `700 ${fs * 0.45}px system-ui, sans-serif`;
       ctx.lineWidth = 3;
@@ -565,14 +510,14 @@ export class Renderer {
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       const tw = ctx.measureText(b.text).width;
-      ctx.fillStyle = 'rgba(13,30,46,0.85)';
+      ctx.fillStyle = 'rgba(30,30,30,0.94)';
       ctx.beginPath();
       ctx.roundRect(W / 2 - tw / 2 - 20, y - 26, tw + 40, 52, 26);
       ctx.fill();
-      ctx.strokeStyle = GOLD;
-      ctx.lineWidth = 2;
+      ctx.strokeStyle = 'rgba(185,220,114,0.6)';
+      ctx.lineWidth = 1.5;
       ctx.stroke();
-      ctx.fillStyle = GOLD;
+      ctx.fillStyle = ACCENT;
       ctx.fillText(b.text, W / 2, y + 1);
     }
     ctx.globalAlpha = 1;
@@ -586,7 +531,106 @@ function wedgeWorld(c: { q: number; r: number }, w: number): { x: number; y: num
   return { x: p.x + Math.cos(a) * 0.55, y: p.y + Math.sin(a) * 0.55 };
 }
 
-/** Draw a tile into a small standalone canvas (the slot buttons). */
+/** Mix two #rrggbb colours: t=0 gives a, t=1 gives b. */
+function mix(a: string, b: string, t: number): string {
+  const pa = parseInt(a.slice(1), 16);
+  const pb = parseInt(b.slice(1), 16);
+  const ch = (sh: number) => {
+    const v = Math.round(((pa >> sh) & 255) * (1 - t) + ((pb >> sh) & 255) * t);
+    return v.toString(16).padStart(2, '0');
+  };
+  return `#${ch(16)}${ch(8)}${ch(0)}`;
+}
+
+/** Base colours darkened for wedges whose region is still open. */
+const DIMMED = COLORS.map((c) => mix(c.base, '#000000', 0.26));
+
+/** Tiles are drawn a little smaller than their cell, which leaves the dark gap between neighbours. */
+const TILE_SCALE = 0.92;
+
+/** Hexagon with softly rounded corners (pointy-top, radius s). */
+function roundedHexPath(ctx: CanvasRenderingContext2D, x: number, y: number, s: number): void {
+  const r = s * 0.14;
+  const pts = Array.from({ length: 6 }, (_, i) => corner(i, s));
+  ctx.beginPath();
+  ctx.moveTo(x + (pts[5].x + pts[0].x) / 2, y + (pts[5].y + pts[0].y) / 2);
+  for (let i = 0; i < 6; i++) {
+    const p = pts[i];
+    const n = pts[(i + 1) % 6];
+    ctx.arcTo(x + p.x, y + p.y, x + n.x, y + n.y, r);
+  }
+  ctx.closePath();
+}
+
+/** Flat-coloured tile: six wedges clipped to a rounded hexagon. */
+function paintTile(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  s: number,
+  tile: Tile,
+  scored: boolean[] | null,
+  patterns: (CanvasPattern | null)[] | null,
+  dpr: number,
+  fade?: { into: string; amount: number },
+): void {
+  ctx.save();
+  roundedHexPath(ctx, x, y, s);
+  ctx.clip();
+  const big = s * 1.2; // wedges overshoot the rounded clip so the rim stays clean
+  // Same-coloured neighbouring wedges are filled as one polygon, so no anti-aliasing seams show inside a colour.
+  const shade = (w: number) => {
+    let col = scored && !scored[w] ? DIMMED[tile[w]] : COLORS[tile[w]].base;
+    // ghosts are faded by mixing into the slot colour (opaque), so no alpha seams show
+    if (fade) col = mix(col, fade.into, fade.amount);
+    return col;
+  };
+  let start = 0;
+  while (start < 6 && shade(start) === shade((start + 5) % 6)) start++;
+  if (start === 6) {
+    ctx.fillStyle = shade(0);
+    ctx.fillRect(x - big, y - big, big * 2, big * 2);
+  } else {
+    for (let i = 0; i < 6; ) {
+      const w0 = (start + i) % 6;
+      const col = shade(w0);
+      let len = 1;
+      while (i + len < 6 && shade((start + i + len) % 6) === col) len++;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      for (let k = 0; k <= len; k++) {
+        const p = corner(w0 + k, big);
+        ctx.lineTo(x + p.x, y + p.y);
+      }
+      ctx.closePath();
+      ctx.fillStyle = col;
+      ctx.fill();
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      i += len;
+    }
+  }
+  if (patterns) {
+    for (let w = 0; w < 6; w++) {
+      const pat = patterns[tile[w]];
+      if (!pat) continue;
+      const a = corner(w, big * 0.97);
+      const b = corner(w + 1, big * 0.97);
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x + a.x, y + a.y);
+      ctx.lineTo(x + b.x, y + b.y);
+      ctx.closePath();
+      pat.setTransform(new DOMMatrix().scale(1 / dpr));
+      ctx.fillStyle = pat;
+      ctx.fill();
+    }
+  }
+  ctx.restore();
+}
+
+/** Draw a tile into a small standalone canvas (the tray slots and the dragged copy). */
 export function drawTileIcon(canvas: HTMLCanvasElement, tile: Tile | null): void {
   const dpr = Math.min(window.devicePixelRatio || 1, 3);
   const rect = canvas.getBoundingClientRect();
@@ -596,32 +640,6 @@ export function drawTileIcon(canvas: HTMLCanvasElement, tile: Tile | null): void
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, rect.width, rect.height);
   if (!tile) return;
-  const s = Math.min(rect.width / SQRT3, rect.height / 2) * 0.92;
-  const x = rect.width / 2;
-  const y = rect.height / 2;
-  for (let w = 0; w < 6; w++) {
-    const a = corner(w, s);
-    const b = corner(w + 1, s);
-    ctx.beginPath();
-    ctx.moveTo(x, y);
-    ctx.lineTo(x + a.x, y + a.y);
-    ctx.lineTo(x + b.x, y + b.y);
-    ctx.closePath();
-    ctx.fillStyle = COLORS[tile[w]].base;
-    ctx.fill();
-    ctx.strokeStyle = COLORS[tile[w]].base;
-    ctx.lineWidth = 0.8;
-    ctx.stroke();
-  }
-  ctx.lineWidth = Math.max(1, s * 0.04);
-  ctx.strokeStyle = 'rgba(10,20,30,0.45)';
-  for (let w = 0; w < 6; w++) {
-    if (tile[w] !== tile[(w + 1) % 6]) {
-      const p = corner(w + 1, s);
-      ctx.beginPath();
-      ctx.moveTo(x, y);
-      ctx.lineTo(x + p.x, y + p.y);
-      ctx.stroke();
-    }
-  }
+  const s = (Math.min(rect.width / SQRT3, rect.height / 2) * 0.92) * TILE_SCALE;
+  paintTile(ctx, rect.width / 2, rect.height / 2, s, tile, null, null, dpr);
 }

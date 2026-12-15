@@ -3,38 +3,35 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#16324a" />
+    <meta name="theme-color" content="#0b0b0b" />
     <title>Sheqil</title>
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cpolygon points='50,4 90,27 90,73 50,96 10,73 10,27' fill='%23f6c453' stroke='%230d1e2e' stroke-width='6'/%3E%3C/svg%3E" />
     <link rel="stylesheet" href="./src/style.css" />
   </head>
   <body>
     <div id="app">
-      <header class="hud">
-        <div class="brand">Sheqil</div>
-        <div class="stat"><span>Skor</span><b id="score">0</b></div>
-        <div class="stat"><span>En iyi</span><b id="best">0</b></div>
-        <div class="actions">
-          <button id="btn-help" title="Nasıl oynanır">?</button>
-          <button id="btn-sound" title="Ses aç/kapat">🔊</button>
-          <button id="btn-new" title="Yeni oyun">Yeni</button>
-          <button id="btn-end" title="Oyunu bitir">Bitir</button>
-        </div>
-      </header>
       <main id="stage">
         <canvas id="board"></canvas>
+        <div class="hud">
+          <div class="score-pill"><b id="score">0</b></div>
+          <div class="best">En iyi <b id="best">0</b></div>
+          <div class="icons">
+            <button id="btn-help" title="Nasıl oynanır" aria-label="Nasıl oynanır"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.2 9a3 3 0 1 1 4.3 2.7c-.9.5-1.5 1.1-1.5 2.1v.7"/><circle cx="12" cy="18" r="1.1" fill="currentColor" stroke="none"/></svg></button>
+            <button id="btn-sound" title="Ses aç/kapat" aria-label="Ses aç/kapat"></button>
+            <button id="btn-new" title="Yeni oyun" aria-label="Yeni oyun"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.4-5.7"/><path d="M20 4v5h-5"/></svg></button>
+            <button id="btn-end" title="Oyunu bitir" aria-label="Oyunu bitir"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 21V4"/><path d="M6 4h11l-2.5 4L17 12H6"/></svg></button>
+          </div>
+        </div>
         <div id="status" aria-live="polite"></div>
       </main>
-      <footer class="tray">
+      <aside class="tray">
         <div class="slots">
-          <button class="slot" data-slot="0"><canvas></canvas><kbd>1</kbd></button>
-          <button class="slot" data-slot="1"><canvas></canvas><kbd>2</kbd></button>
-          <button class="slot" data-slot="2"><canvas></canvas><kbd>3</kbd></button>
+          <button class="slot" data-slot="0" aria-label="Karo 1"><canvas></canvas></button>
+          <button class="slot" data-slot="1" aria-label="Karo 2"><canvas></canvas></button>
+          <button class="slot" data-slot="2" aria-label="Karo 3"><canvas></canvas></button>
         </div>
-        <div class="tools">
-          <button id="btn-discard" title="Seçili karoyu at, yenisini al">Değiştir <small id="discard-cost">−3</small></button>
-        </div>
-      </footer>
+        <button id="btn-discard" title="Seçili karoyu at, yenisini al"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16"/><path d="M3.5 8 7 4l3.5 4"/><path d="M17 20V4"/><path d="M13.5 16 17 20l3.5-4"/></svg><span id="discard-cost">−3</span></button>
+      </aside>
     </div>
     <div id="drag" hidden><canvas></canvas></div>
     <div id="modal" hidden>

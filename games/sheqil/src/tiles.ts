@@ -4,10 +4,10 @@ import type { Rng } from './rng';
 export type Tile = number[];
 
 export const COLORS = [
-  { name: 'Su', base: '#3ea6e2', dark: '#2a78b0', light: '#9ad6f7' },
-  { name: 'Orman', base: '#3f9d50', dark: '#2b6e3b', light: '#8fd49a' },
-  { name: 'Tarla', base: '#f1c34a', dark: '#c4922a', light: '#fbe6a0' },
-  { name: 'Taş', base: '#a99e96', dark: '#76695f', light: '#ddd5cf' },
+  { name: 'Su', base: '#0b6fb2', dark: '#064a78', light: '#7cc0ee' },
+  { name: 'Orman', base: '#088c66', dark: '#045c43', light: '#6fd6b2' },
+  { name: 'Tarla', base: '#d6930b', dark: '#8f6205', light: '#f5cf74' },
+  { name: 'Toprak', base: '#c4560a', dark: '#833905', light: '#f2a46c' },
 ] as const;
 
 export const NUM_COLORS = COLORS.length;

@@ -234,10 +234,15 @@ function showHelp(): void {
        <li>"Değiştir" seçili karoyu atar (−${DISCARD_COST}). Hiçbir karo sığmıyorsa ücretsizdir.</li>
      </ul>
      <div class="swatches">${swatches}</div>
+     <label class="muted"><input type="checkbox" id="opt-patterns" ${renderer.patternsOn ? 'checked' : ''}/> Renk körü desenleri (dalga, ağaç, çizgi, nokta)</label>
      <p class="muted">Döndürmek için karoya dokun/tıkla (sürüklerken R tuşu ya da fare tekerleği de olur).
      Hayaletler o yere sığan yönde görünür: bıraktığında karo o yönde oturur.</p>`,
     [{ label: 'Oyna', primary: true, action: () => {} }],
   );
+  $<HTMLInputElement>('#opt-patterns').addEventListener('change', (e) => {
+    renderer.patternsOn = (e.target as HTMLInputElement).checked;
+    localStorage.setItem('sheqil.patterns', renderer.patternsOn ? '1' : '0');
+  });
 }
 
 function boardFull(): void {
@@ -380,7 +385,11 @@ $('#btn-end').addEventListener('click', () => {
   ]);
 });
 const soundBtn = $('#btn-sound');
-const syncSound = () => (soundBtn.textContent = sfx.isMuted() ? '🔇' : '🔊');
+const SPEAKER = '<path d="M4 9v6h4l5 4V5L8 9z"/>';
+const syncSound = () =>
+  (soundBtn.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${SPEAKER}${
+    sfx.isMuted() ? '<path d="m17 9 5 6M22 9l-5 6"/>' : '<path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/>'
+  }</svg>`);
 soundBtn.addEventListener('click', () => {
   sfx.toggle();
   syncSound();

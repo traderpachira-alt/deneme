@@ -5,7 +5,7 @@ Tessel'den kod, görsel ya da isim alınmadı.
 
 ## Çekirdek döngü
 1. Altta 3 karo var. Birini seç, döndür, tahtaya koy.
-2. Karo altıgen ve 6 üçgen dilimden oluşuyor. Her dilimin bir arazi rengi var: Su, Orman, Tarla, Taş.
+2. Karo altıgen ve 6 üçgen dilimden oluşuyor. Her dilimin bir arazi rengi var: Su, Orman, Tarla, Toprak.
 3. Komşu karoyla **değen kenarların renkleri aynı olmalı**.
 4. Aynı renkli dilimler birleşip bölge oluşturuyor. Bölgenin boş hücreye bakan kenarı kalmayınca bölge **kapanıyor** ve puan veriyor. Tahtanın dış sınırı kapalı sayılıyor.
 5. Karolar sadece dolu bir karoya komşu hücrelere konabiliyor. İlk karo bunun dışında.
@@ -35,7 +35,7 @@ Tessel'den kod, görsel ya da isim alınmadı.
 - Bölge kapanınca beyaz parlama, parçacıklar ve yükselen puan yazısı çıkıyor. Büyük bölgeler ekranı hafifçe sallıyor.
 - Sesler WebAudio ile üretiliyor. Her rengin kendine ait bir pentatonik notası var.
 - Bir halka açılınca üstte bir bildirim şeridi beliriyor.
-- Renk körleri için her arazinin ayrıca bir deseni var: dalga, ağaç, çizgi, taş.
+- Renk körleri için arazilere desen eklenebiliyor (dalga, ağaç, çizgi, nokta). Varsayılan olarak kapalı, yardım penceresinden açılıyor.
 
 ## Kontroller
 - **Başlangıç:** Oyun, merkezde rastgele bir karoyla başlıyor. Yeni karolar dolu bir karoya komşu olmak zorunda.
@@ -44,7 +44,9 @@ Tessel'den kod, görsel ya da isim alınmadı.
 - **Kamera:** Oyun merkezdeki karoya yakından başlıyor. Karolar eklendikçe kamera yavaşça uzaklaşıyor ve her zaman şekli, yanındaki boş hücrelerle birlikte çerçeveliyor.
 - **Uzun basma:** Uzun basmak metin seçimi, kopyalama ya da görsel tarama menüsü açmıyor.
 - **Dokunmatik:** Sürüklenen karo parmağın biraz üstünde duruyor, böylece parmak karoyu kapatmıyor.
-- **Görünüm:** Arka plan sade. Boş hücre ızgarası çizilmiyor, sadece halka sınırları ince çizgilerle görünüyor.
+- **Görünüm:** Siyaha yakın sade bir arka plan, düz renkli karolar ve karolar arasında koyu boşluklar var. Köşeler yuvarlatılmış.
+  - Tam ızgara çizilmiyor. Sadece şeklin yanındaki boş hücreler koyu gri yer tutucu olarak görünüyor; kilitli halkadakiler daha koyu.
+  - Karolar geniş ekranda sağdaki panelde, dik ekranda altta duruyor. Skor sol üstte küçük bir kutuda.
 - **Tohum:** Adres çubuğundaki `?seed=` değeri aynı karo sırasını veriyor. İleride günlük meydan okumada kullanılacak.
 
 ## Yol haritası
