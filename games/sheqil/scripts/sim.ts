@@ -1,7 +1,7 @@
 // Headless balance check: plays many games with simple bots and prints statistics.
 //   npm run sim -- [games=200]
 import { Game, type Move } from '../src/game';
-import { rotateTile } from '../src/tiles';
+import type { GridKind } from '../src/grid';
 
 type Bot = (g: Game, moves: Move[]) => Move;
 
@@ -12,16 +12,14 @@ const greedyBot: Bot = (g, moves) => {
   let best = moves[0];
   let bestScore = -Infinity;
   for (const m of moves) {
-    const tile = rotateTile(g.slots[m.slot]!, m.rot);
-    let s = Math.random() * 0.1;
-    const cell = g.cellAt(m.q, m.r)!;
+        let s = Math.random() * 0.1;
+    const cell = g.cells.get(m.k)!;
     s += g.zones[cell.zone].value * 0.3;
     // simulate
     const before = g.score;
     const clone = cloneGame(g);
-    clone.place(m.slot, m.q, m.r, m.rot);
+    clone.place(m.slot, m.k, m.rot);
     s += (clone.score - before) * 1.0;
-    void tile;
     if (s > bestScore) {
       bestScore = s;
       best = m;
@@ -42,9 +40,10 @@ function cloneGame(g: Game): Game {
   return c;
 }
 
-const HELP = process.argv[3] !== undefined ? Number(process.argv[3]) : undefined;
+const HELP = process.argv[3] !== undefined && process.argv[3] !== '-' ? Number(process.argv[3]) : undefined;
+const KIND = (process.argv[4] ?? 'hex') as GridKind;
 function play(bot: Bot, seed: string) {
-  const g = new Game(seed);
+  const g = new Game(seed, KIND);
   if (HELP !== undefined) g.helperChance = HELP;
   let stuckTurns = 0;
   let bonus = 0;
@@ -59,7 +58,7 @@ function play(bot: Bot, seed: string) {
       continue;
     }
     const m = bot(g, moves);
-    const res = g.place(m.slot, m.q, m.r, m.rot);
+    const res = g.place(m.slot, m.k, m.rot);
     if (res) {
       bonus += res.bonus;
       for (const d of res.questsDone) questPts += d.points;

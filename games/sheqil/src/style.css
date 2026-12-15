@@ -251,3 +251,13 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
   .special canvas { width: 36px; height: 36px; }
   .special span { font-size: 12px; }
 }
+
+/* layout picker (new-game card) */
+.layouts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 12px 0; }
+.layout-pick { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 12px 6px; border-radius: 12px;
+  background: #222; border: 1.5px solid #2e2e2e; color: #ddd; font: inherit; cursor: pointer; }
+.layout-pick svg { width: 40px; height: 40px; fill: #3a3a3a; stroke: #8a8a8a; stroke-width: 1.2; stroke-linejoin: round; }
+.layout-pick span { font-weight: 600; }
+.layout-pick em { font-style: normal; font-size: 11px; color: #888; }
+.layout-pick.on { border-color: #7fa83a; background: #232b18; }
+.layout-pick.on svg { fill: #7fa83a; stroke: #b9dc72; }

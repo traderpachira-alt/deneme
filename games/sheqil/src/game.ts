@@ -1,23 +1,10 @@
-import { DIRS, hexDist, key, opposite, ring } from './hex';
+import { getLayout, type GridCell, type GridKind, type Layout, type ZoneDef } from './grid';
 import { advanceQuest, makeQuest, type Quest, type SpecialKind } from './quests';
 import { makeRng, type Rng } from './rng';
 import { generateTile, NUM_COLORS, rotateTile, type Tile } from './tiles';
 
-// ---- Tunables (v0.1; see TASARIM.md) --------------------------------------
+// ---- Tunables (see TASARIM.md) ----------------------------------------------
 
-export interface ZoneDef {
-  minRing: number;
-  maxRing: number;
-  value: number;
-  name: string;
-}
-
-/** Zones from the centre outwards. Every tile is worth its zone's value. */
-export const BASE_ZONES: ZoneDef[] = [
-  { minRing: 0, maxRing: 1, value: 3, name: 'Merkez' },
-  { minRing: 2, maxRing: 3, value: 2, name: 'Orta halka' },
-  { minRing: 4, maxRing: 4, value: 1, name: 'Dış halka' },
-];
 /** Rings added by "continue" after the board is full are worth less. */
 export const CONTINUE_VALUE = 0.5;
 /** A zone opens once the zone inside it is this full. */
@@ -43,9 +30,9 @@ export const QUEST_FALLBACK_POINTS = 5;
 // ---- Types ------------------------------------------------------------------
 
 export interface Cell {
-  q: number;
-  r: number;
   k: string;
+  /** Board geometry (shared, read-only). */
+  g: GridCell;
   ring: number;
   zone: number;
   tile: Tile | null;
@@ -55,8 +42,14 @@ export interface Cell {
   placedTurn: number;
   /** Gold tile: counts double in its regions. */
   gold: boolean;
-  /** Placed as a joker (drawn with a mark). */
+  /** Placed as a joker. */
   joker: boolean;
+}
+
+export interface Zone extends ZoneDef {
+  idx: number;
+  unlocked: boolean;
+  cells: string[];
 }
 
 export interface Special {
@@ -69,16 +62,6 @@ export interface QuestDone {
   quest: Quest;
   reward: SpecialKind | null;
   points: number;
-}
-
-export interface Zone {
-  idx: number;
-  minRing: number;
-  maxRing: number;
-  value: number;
-  name: string;
-  unlocked: boolean;
-  cells: string[];
 }
 
 export type WedgeRef = [cellKey: string, wedge: number];
@@ -108,8 +91,7 @@ export interface PlaceResult {
 
 export interface Move {
   slot: number;
-  q: number;
-  r: number;
+  k: string;
   rot: number;
 }
 
@@ -117,7 +99,11 @@ export interface Move {
 
 export class Game {
   readonly seed: string;
+  readonly layout: Layout;
+  /** Edges (and wedges) per tile. */
+  readonly n: number;
   private rng: Rng;
+  /** Cells currently on the board (open and locked zones), by key. */
   cells = new Map<string, Cell>();
   zones: Zone[] = [];
   slots: (Tile | null)[] = [];
@@ -136,20 +122,42 @@ export class Game {
   private questId = 0;
   specials: Special[] = [];
 
-  constructor(seed: string) {
+  constructor(seed: string, kind: GridKind = 'hex') {
     this.seed = seed;
-    this.rng = makeRng(seed);
-    BASE_ZONES.forEach((z, i) => this.addZone(z, i === 0));
+    this.layout = getLayout(kind);
+    this.n = this.layout.edges;
+    // hex keeps the plain seed so old hex seeds still give the same game
+    this.rng = makeRng(kind === 'hex' ? seed : `${kind}:${seed}`);
+    this.layout.zones.forEach((z, i) => this.addZone(z, i === 0));
     // The game opens with a random tile in the centre.
-    const centre = this.cellAt(0, 0)!;
-    centre.tile = generateTile(this.rng);
+    const centre = this.cells.get(this.layout.start)!;
+    centre.tile = this.randomTile();
     centre.placedTurn = 0;
-    for (let i = 0; i < SLOT_COUNT; i++) this.slots.push(generateTile(this.rng));
+    for (let i = 0; i < SLOT_COUNT; i++) this.slots.push(this.randomTile());
     for (let i = 0; i < QUEST_COUNT; i++) this.quests.push(this.newQuest());
+  }
+
+  private randomTile(): Tile {
+    return generateTile(this.rng, this.n);
   }
 
   private newQuest(): Quest {
     return makeQuest(this.rng, ++this.questId, this.quests.map((q) => q.kind));
+  }
+
+  /** Neighbour cell across edge e (only cells on the board), and its touching edge. */
+  neighbour(c: Cell, e: number): [Cell, number] | null {
+    const k = c.g.nb[e];
+    const n = k ? this.cells.get(k) : undefined;
+    return n ? [n, c.g.nbEdge[e]] : null;
+  }
+
+  /** Colour each edge must have to match placed neighbours (null = free). */
+  private constraints(c: Cell): (number | null)[] {
+    return Array.from({ length: this.n }, (_, e) => {
+      const nb = this.neighbour(c, e);
+      return nb && nb[0].tile ? nb[0].tile[nb[1]] : null;
+    });
   }
 
   /** Next tile for a slot: usually random, sometimes shaped to fit a tight hole. */
@@ -158,7 +166,7 @@ export class Game {
       const t = this.fittingTile();
       if (t) return t;
     }
-    return generateTile(this.rng);
+    return this.randomTile();
   }
 
   /** Build a tile that fits a constrained empty cell (cells with more neighbours are picked more often). */
@@ -166,7 +174,7 @@ export class Game {
     const front = this.frontier();
     if (!front.length) return null;
     const weights = front.map((c) => {
-      const n = DIRS.filter((d) => this.cellAt(c.q + d.q, c.r + d.r)?.tile).length;
+      const n = this.constraints(c).filter((x) => x !== null).length;
       return n * n;
     });
     let x = this.rng() * weights.reduce((a, b) => a + b, 0);
@@ -178,48 +186,41 @@ export class Game {
         break;
       }
     }
-    const tile: (number | null)[] = DIRS.map((d, i) => this.cellAt(cell.q + d.q, cell.r + d.r)?.tile?.[opposite(i)] ?? null);
-    // Fill free wedges by extending a neighbouring fixed color, so tiles keep tidy color runs.
-    for (let pass = 0; pass < 6 && tile.some((c) => c === null); pass++) {
-      for (let i = 0; i < 6; i++) {
+    const tile = this.constraints(cell);
+    // Fill free wedges by extending a neighbouring fixed colour, so tiles keep tidy colour runs.
+    for (let pass = 0; pass < this.n && tile.some((c) => c === null); pass++) {
+      for (let i = 0; i < this.n; i++) {
         if (tile[i] !== null) continue;
-        const left = tile[(i + 5) % 6];
-        const right = tile[(i + 1) % 6];
+        const left = tile[(i + this.n - 1) % this.n];
+        const right = tile[(i + 1) % this.n];
         const options = [left, right].filter((c): c is number => c !== null);
         if (options.length) tile[i] = this.rng() < 0.15 ? Math.floor(this.rng() * NUM_COLORS) : options[Math.floor(this.rng() * options.length)];
       }
     }
     // A free random rotation so the fit is not handed over ready-made.
-    return rotateTile(tile.map((c) => c ?? 0), Math.floor(this.rng() * 6));
+    return rotateTile(tile.map((c) => c ?? 0), Math.floor(this.rng() * this.n));
   }
 
   private addZone(def: ZoneDef, unlocked: boolean): Zone {
     const zone: Zone = { idx: this.zones.length, ...def, unlocked, cells: [] };
-    for (let n = def.minRing; n <= def.maxRing; n++) {
-      for (const h of ring(n)) {
-        const k = key(h.q, h.r);
-        this.cells.set(k, {
-          q: h.q,
-          r: h.r,
-          k,
-          ring: hexDist(h.q, h.r),
-          zone: zone.idx,
-          tile: null,
-          scored: [false, false, false, false, false, false],
-          placedTurn: -1,
-          gold: false,
-          joker: false,
-        });
-        zone.cells.push(k);
-      }
+    for (const g of this.layout.cells.values()) {
+      if (g.ring < def.minRing || g.ring > def.maxRing) continue;
+      this.cells.set(g.k, {
+        k: g.k,
+        g,
+        ring: g.ring,
+        zone: zone.idx,
+        tile: null,
+        scored: new Array<boolean>(this.n).fill(false),
+        placedTurn: -1,
+        gold: false,
+        joker: false,
+      });
+      zone.cells.push(g.k);
     }
     this.zones.push(zone);
     this.maxRing = Math.max(this.maxRing, def.maxRing);
     return zone;
-  }
-
-  cellAt(q: number, r: number): Cell | undefined {
-    return this.cells.get(key(q, r));
   }
 
   get placedCount(): number {
@@ -243,25 +244,25 @@ export class Game {
     return this.zones.find((z) => !z.unlocked);
   }
 
-  /** Can `tile` (already rotated) go on (q, r)? */
-  canPlace(q: number, r: number, tile: Tile): boolean {
-    const cell = this.cellAt(q, r);
+  /** Can `tile` (already rotated) go on cell k? */
+  canPlace(k: string, tile: Tile): boolean {
+    const cell = this.cells.get(k);
     if (!cell || cell.tile || !this.zones[cell.zone].unlocked || this.finished) return false;
     let adjacent = false;
-    for (let d = 0; d < 6; d++) {
-      const n = this.cellAt(q + DIRS[d].q, r + DIRS[d].r);
-      if (n?.tile) {
+    for (let e = 0; e < this.n; e++) {
+      const nb = this.neighbour(cell, e);
+      if (nb && nb[0].tile) {
         adjacent = true;
-        if (n.tile[opposite(d)] !== tile[d]) return false;
+        if (nb[0].tile[nb[1]] !== tile[e]) return false;
       }
     }
     // New tiles must touch the board (the centre always starts with a tile).
     return adjacent;
   }
 
-  validRotations(q: number, r: number, tile: Tile): number[] {
+  validRotations(k: string, tile: Tile): number[] {
     const out: number[] = [];
-    for (let rot = 0; rot < 6; rot++) if (this.canPlace(q, r, rotateTile(tile, rot))) out.push(rot);
+    for (let rot = 0; rot < this.n; rot++) if (this.canPlace(k, rotateTile(tile, rot))) out.push(rot);
     return out;
   }
 
@@ -270,8 +271,8 @@ export class Game {
     const out: Cell[] = [];
     for (const c of this.cells.values()) {
       if (c.tile || !this.zones[c.zone].unlocked) continue;
-      for (const d of DIRS) {
-        if (this.cellAt(c.q + d.q, c.r + d.r)?.tile) {
+      for (let e = 0; e < this.n; e++) {
+        if (this.neighbour(c, e)?.[0].tile) {
           out.push(c);
           break;
         }
@@ -285,7 +286,7 @@ export class Game {
     const front = this.frontier();
     this.slots.forEach((tile, slot) => {
       if (!tile) return;
-      for (const c of front) for (const rot of this.validRotations(c.q, c.r, tile)) moves.push({ slot, q: c.q, r: c.r, rot });
+      for (const c of front) for (const rot of this.validRotations(c.k, tile)) moves.push({ slot, k: c.k, rot });
     });
     return moves;
   }
@@ -294,9 +295,7 @@ export class Game {
     const front = this.frontier();
     for (const tile of this.slots) {
       if (!tile) continue;
-      for (const c of front) {
-        for (let rot = 0; rot < 6; rot++) if (this.canPlace(c.q, c.r, rotateTile(tile, rot))) return true;
-      }
+      for (const c of front) for (let rot = 0; rot < this.n; rot++) if (this.canPlace(c.k, rotateTile(tile, rot))) return true;
     }
     return false;
   }
@@ -307,7 +306,7 @@ export class Game {
     const out: WedgeRef[][] = [];
     for (const c of this.cells.values()) {
       if (!c.tile) continue;
-      for (let w = 0; w < 6; w++) {
+      for (let w = 0; w < this.n; w++) {
         if (c.scored[w] || seen.has(`${c.k}|${w}`)) continue;
         const g = this.findRegion(c.k, w);
         g.forEach(([k, ww]) => seen.add(`${k}|${ww}`));
@@ -322,41 +321,40 @@ export class Game {
     return true;
   }
 
-  place(slot: number, q: number, r: number, rot: number): PlaceResult | null {
+  place(slot: number, k: string, rot: number): PlaceResult | null {
     const raw = this.slots[slot];
     if (!raw) return null;
     const tile = rotateTile(raw, rot);
-    if (!this.canPlace(q, r, tile)) return null;
+    if (!this.canPlace(k, tile)) return null;
     this.slots[slot] = this.nextTile();
-    return this.commit(this.cellAt(q, r)!, tile);
+    return this.commit(this.cells.get(k)!, tile);
   }
 
-  /** The tile a joker would become on (q, r): every edge copies its neighbour, free edges extend those colours. */
-  jokerTileFor(q: number, r: number): Tile | null {
-    const cell = this.cellAt(q, r);
+  /** The tile a joker would become on cell k: every edge copies its neighbour, free edges extend those colours. */
+  jokerTileFor(k: string): Tile | null {
+    const cell = this.cells.get(k);
     if (!cell || cell.tile || !this.zones[cell.zone].unlocked) return null;
-    const t: (number | null)[] = DIRS.map((d, i) => this.cellAt(q + d.q, r + d.r)?.tile?.[opposite(i)] ?? null);
+    const t = this.constraints(cell);
     if (t.every((c) => c === null)) return null;
     while (t.some((c) => c === null)) {
-      for (let i = 0; i < 6; i++) if (t[i] === null && t[(i + 5) % 6] !== null) t[i] = t[(i + 5) % 6];
+      for (let i = 0; i < this.n; i++) if (t[i] === null && t[(i + this.n - 1) % this.n] !== null) t[i] = t[(i + this.n - 1) % this.n];
     }
     return t as Tile;
   }
 
   /** A tile the eraser may remove: not part of any scored region, and not the last tile. */
-  canErase(q: number, r: number): boolean {
-    const c = this.cellAt(q, r);
+  canErase(k: string): boolean {
+    const c = this.cells.get(k);
     return !!c?.tile && !c.scored.some(Boolean) && this.placedCount > 1 && !this.finished;
   }
 
-  /** Use special `idx` on (q, r). Gold tiles use `rot` like normal tiles. */
-  useSpecial(idx: number, q: number, r: number, rot: number): PlaceResult | null {
+  /** Use special `idx` on cell k. Gold tiles use `rot` like normal tiles. */
+  useSpecial(idx: number, k: string, rot: number): PlaceResult | null {
     const sp = this.specials[idx];
-    if (!sp || this.finished) return null;
-    const cell = this.cellAt(q, r);
-    if (!cell) return null;
+    const cell = this.cells.get(k);
+    if (!sp || !cell || this.finished) return null;
     if (sp.kind === 'eraser') {
-      if (!this.canErase(q, r)) return null;
+      if (!this.canErase(k)) return null;
       this.specials.splice(idx, 1);
       cell.tile = null;
       cell.placedTurn = -1;
@@ -365,15 +363,15 @@ export class Game {
       this.turn++;
       return { regions: [], points: 0, bonus: 0, streak: this.streak, questsDone: [], erased: true, unlockedZone: null, boardFull: false };
     }
-    const tile = sp.kind === 'joker' ? this.jokerTileFor(q, r) : rotateTile(sp.tile!, rot);
-    if (!tile || !this.canPlace(q, r, tile)) return null;
+    const tile = sp.kind === 'joker' ? this.jokerTileFor(k) : rotateTile(sp.tile!, rot);
+    if (!tile || !this.canPlace(k, tile)) return null;
     this.specials.splice(idx, 1);
     cell.gold = sp.kind === 'gold';
     cell.joker = sp.kind === 'joker';
     return this.commit(cell, tile);
   }
 
-  /** Put a tile on the board, score closed regions, apply multipliers, advance missions. */
+  /** Put a tile on the board, score closed regions, add chain bonuses, advance missions. */
   private commit(cell: Cell, tile: Tile): PlaceResult {
     cell.tile = tile;
     cell.placedTurn = this.turn;
@@ -382,7 +380,7 @@ export class Game {
     // Every region whose closure could change passes through the new tile.
     const regions: Region[] = [];
     const seen = new Set<string>();
-    for (let w = 0; w < 6; w++) {
+    for (let w = 0; w < this.n; w++) {
       if (seen.has(`${cell.k}|${w}`) || cell.scored[w]) continue;
       const wedges = this.findRegion(cell.k, w);
       wedges.forEach(([ck, cw]) => seen.add(`${ck}|${cw}`));
@@ -390,12 +388,10 @@ export class Game {
     }
 
     // Chains: several regions at once, and closing moves in a row.
+    // Flat bonuses (not multipliers) so a late cascade of closures does not dominate the score.
     const base = regions.reduce((sum, g) => sum + g.points, 0);
     this.streak = regions.length ? this.streak + 1 : 0;
-    // Flat bonuses (not multipliers) so the late-game cascade of closures does not dominate the score.
-    const bonus = regions.length
-      ? MULTI_BONUS * (regions.length - 1) + Math.min(STREAK_BONUS_MAX, STREAK_BONUS * (this.streak - 1))
-      : 0;
+    const bonus = regions.length ? MULTI_BONUS * (regions.length - 1) + Math.min(STREAK_BONUS_MAX, STREAK_BONUS * (this.streak - 1)) : 0;
     const points = base + bonus;
     this.score += points;
 
@@ -426,20 +422,11 @@ export class Game {
       }
     }
 
-    return {
-      regions,
-      points,
-      bonus,
-      streak: this.streak,
-      questsDone,
-      erased: false,
-      unlockedZone,
-      boardFull: this.isBoardFull(),
-    };
+    return { regions, points, bonus, streak: this.streak, questsDone, erased: false, unlockedZone, boardFull: this.isBoardFull() };
   }
 
   private makeSpecial(kind: SpecialKind): Special {
-    return { kind, tile: kind === 'gold' ? generateTile(this.rng) : null };
+    return { kind, tile: kind === 'gold' ? this.randomTile() : null };
   }
 
   /** Cost of throwing a tile away right now: free when no tile fits anywhere. */
@@ -457,6 +444,12 @@ export class Game {
     return cost;
   }
 
+  /** Is there another ring the layout can add? */
+  canContinue(): boolean {
+    for (const g of this.layout.cells.values()) if (g.ring === this.maxRing + 1) return true;
+    return false;
+  }
+
   /** Board full: add a new, lower-valued outer ring and keep playing. */
   continueGame(): Zone {
     this.continued++;
@@ -468,7 +461,7 @@ export class Game {
     this.finished = true;
   }
 
-  /** Connected wedges of one color, not crossing into already scored wedges. */
+  /** Connected wedges of one colour, not crossing into already scored wedges. */
   findRegion(startKey: string, startWedge: number): WedgeRef[] {
     const start = this.cells.get(startKey)!;
     const color = start.tile![startWedge];
@@ -486,13 +479,11 @@ export class Game {
       const [ck, cw] = stack.pop()!;
       out.push([ck, cw]);
       const c = this.cells.get(ck)!;
-      for (const nw of [(cw + 1) % 6, (cw + 5) % 6]) {
+      for (const nw of [(cw + 1) % this.n, (cw + this.n - 1) % this.n]) {
         if (c.tile![nw] === color && !c.scored[nw]) push(ck, nw);
       }
-      const d = DIRS[cw];
-      const n = this.cellAt(c.q + d.q, c.r + d.r);
-      const ow = opposite(cw);
-      if (n?.tile && !n.scored[ow] && n.tile[ow] === color) push(n.k, ow);
+      const nb = this.neighbour(c, cw);
+      if (nb && nb[0].tile && !nb[0].scored[nb[1]] && nb[0].tile[nb[1]] === color) push(nb[0].k, nb[1]);
     }
     return out;
   }
@@ -504,9 +495,8 @@ export class Game {
    */
   isClosed(wedges: WedgeRef[]): boolean {
     for (const [ck, cw] of wedges) {
-      const c = this.cells.get(ck)!;
-      const n = this.cellAt(c.q + DIRS[cw].q, c.r + DIRS[cw].r);
-      if (!n || !n.tile) return false;
+      const nb = this.neighbour(this.cells.get(ck)!, cw);
+      if (!nb || !nb[0].tile) return false;
     }
     return true;
   }

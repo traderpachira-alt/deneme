@@ -1,5 +1,5 @@
-import { corner, DIRS, hexToPixel, SQRT3 } from './hex';
-import type { Game, Region, Special } from './game';
+import type { Cell, Game, Region, Special } from './game';
+import type { GridCell, Layout, Pt } from './grid';
 import { COLORS, type Tile } from './tiles';
 
 // ---- Effects --------------------------------------------------------------
@@ -37,8 +37,6 @@ interface Banner {
 
 /** A spot where the tile being dragged would fit, already turned to the rotation it would use. */
 export interface Ghost {
-  q: number;
-  r: number;
   k: string;
   rot: number;
   tile: Tile;
@@ -107,9 +105,10 @@ export class Renderer {
   readonly canvas: HTMLCanvasElement;
   private ctx: CanvasRenderingContext2D;
   private dpr = 1;
-  /** Hex radius in CSS pixels (current camera zoom). */
+  /** CSS pixels per world unit (current camera zoom; a hexagon has radius 1). */
   size = 30;
-  /** Camera: world point (hex units, radius 1) shown at the canvas centre, and zoom. Eased towards `camTarget`. */
+  private layout: Layout | null = null;
+  /** Camera: world point shown at the canvas centre, and zoom. Eased towards `camTarget`. */
   private cam = { wx: 0, wy: 0, size: 0 };
   private camTarget = { wx: 0, wy: 0, size: 30 };
   private patternSize = 0;
@@ -141,6 +140,7 @@ export class Renderer {
     const w = this.canvas.clientWidth;
     const h = this.canvas.clientHeight;
     const dpr = Math.min(window.devicePixelRatio || 1, 3);
+    this.layout = game.layout;
     const l = this.laidOut;
     if (w !== l.w || h !== l.h || dpr !== l.dpr || game.maxRing !== l.ring) this.resize(game);
   }
@@ -157,6 +157,7 @@ export class Renderer {
 
   /** Snap the camera to its target (new game). */
   resetCamera(game: Game): void {
+    this.layout = game.layout;
     this.frameShape(game);
     this.cam = { ...this.camTarget };
     this.size = this.cam.size;
@@ -174,22 +175,26 @@ export class Renderer {
     let maxX = -Infinity;
     let minY = Infinity;
     let maxY = -Infinity;
-    const add = (q: number, r: number) => {
-      const p = hexToPixel(q, r, 1);
-      minX = Math.min(minX, p.x);
-      maxX = Math.max(maxX, p.x);
-      minY = Math.min(minY, p.y);
-      maxY = Math.max(maxY, p.y);
+    const add = (g: GridCell) => {
+      for (const p of g.poly) {
+        minX = Math.min(minX, p.x);
+        maxX = Math.max(maxX, p.x);
+        minY = Math.min(minY, p.y);
+        maxY = Math.max(maxY, p.y);
+      }
     };
     for (const c of game.cells.values()) {
       if (!c.tile) continue;
-      add(c.q, c.r);
-      for (const d of DIRS) if (game.cellAt(c.q + d.q, c.r + d.r)) add(c.q + d.q, c.r + d.r);
+      add(c.g);
+      for (let e = 0; e < game.n; e++) {
+        const nb = game.neighbour(c, e);
+        if (nb) add(nb[0].g);
+      }
     }
-    if (minX === Infinity) add(0, 0);
+    if (minX === Infinity) add(game.layout.cells.get(game.layout.start)!);
     const pad = 0.45;
-    const bw = maxX - minX + SQRT3 + 2 * pad;
-    const bh = maxY - minY + 2 + 2 * pad;
+    const bw = maxX - minX + 2 * pad;
+    const bh = maxY - minY + 2 * pad;
     const maxSize = Math.min(100, Math.min(W, H) / 4);
     this.camTarget = {
       wx: (minX + maxX) / 2,
@@ -223,9 +228,22 @@ export class Renderer {
     };
   }
 
-  center(q: number, r: number): { x: number; y: number } {
-    const p = hexToPixel(q, r, 1);
-    return this.toScreen(p.x, p.y);
+  private cell(k: string): GridCell {
+    return this.layout!.cells.get(k)!;
+  }
+
+  /** Screen position of a cell's centre. */
+  center(k: string): { x: number; y: number } {
+    const g = this.cell(k);
+    return this.toScreen(g.x, g.y);
+  }
+
+  /** CSS size of the dragged tile's canvas, so it matches the tiles on the board. */
+  dragBox(): { w: number; h: number } {
+    const l = this.layout!;
+    const R = circumradius(l);
+    const b = iconBounds(l.icon);
+    return { w: (b.w * R * this.size) / ICON_FILL, h: (b.h * R * this.size) / ICON_FILL };
   }
 
   // ---- effect triggers ----
@@ -240,7 +258,7 @@ export class Renderer {
     let sx = 0;
     let sy = 0;
     for (const [k, w] of region.wedges) {
-      const p = wedgeWorld(game.cells.get(k)!, w);
+      const p = wedgeWorld(game.cells.get(k)!.g, w);
       sx += p.x;
       sy += p.y;
     }
@@ -259,7 +277,7 @@ export class Renderer {
     const n = Math.min(80, 10 + region.wedges.length * 3);
     for (let i = 0; i < n; i++) {
       const [k, w] = region.wedges[i % region.wedges.length];
-      const p = wedgeWorld(game.cells.get(k)!, w);
+      const p = wedgeWorld(game.cells.get(k)!.g, w);
       const a = Math.random() * Math.PI * 2;
       const sp = (0.5 + Math.random() * 2.2) / 30;
       this.particles.push({
@@ -277,12 +295,13 @@ export class Renderer {
   }
 
   /** Gold tiles carry a gold rim. */
-  private goldRim(c: { q: number; r: number }, scale: number, alpha = 1): void {
+  private goldRim(k: string, scale: number, alpha = 1): void {
     const ctx = this.ctx;
-    const { x, y } = this.center(c.q, c.r);
+    const g = this.cell(k);
+    const { x, y } = this.center(k);
     ctx.save();
     ctx.globalAlpha = alpha;
-    roundedHexPath(ctx, x, y, this.size * scale * TILE_SCALE * 0.9);
+    roundedPolyPath(ctx, x, y, shapeOf(g), this.size * scale * tileScale(g.inr) * 0.9, g.inr);
     ctx.lineWidth = Math.max(2, this.size * 0.09);
     ctx.strokeStyle = GOLD;
     ctx.stroke();
@@ -290,14 +309,14 @@ export class Renderer {
   }
 
   /** Floating text for chain bonuses, shown over the placed tile. */
-  chainPopup(q: number, r: number, text: string, sub: string, delayMs: number): void {
-    const p = hexToPixel(q, r, 1);
+  chainPopup(k: string, text: string, sub: string, delayMs: number): void {
+    const p = this.cell(k);
     this.popups.push({ x: p.x, y: p.y - 0.4, text, sub, color: ACCENT, t0: performance.now() + delayMs, big: true });
   }
 
   /** Puff of dust where the eraser removed a tile. */
-  erased(q: number, r: number, colors: number[]): void {
-    const p = hexToPixel(q, r, 1);
+  erased(k: string, colors: number[]): void {
+    const p = this.cell(k);
     for (let i = 0; i < 40; i++) {
       const a = Math.random() * Math.PI * 2;
       const sp = (0.3 + Math.random() * 1.6) / 30;
@@ -342,8 +361,8 @@ export class Renderer {
     for (const c of game.cells.values()) {
       if (!c.tile) continue;
       const sc = this.placeScale(c.k);
-      this.drawTile(c, c.tile, c.scored, 1, sc);
-      if (c.gold) this.goldRim(c, sc);
+      this.drawTile(c.k, c.tile, c.scored, 1, sc);
+      if (c.gold) this.goldRim(c.k, sc);
     }
     this.drawFlashes(game);
     this.drawGhosts(ghosts, target);
@@ -359,22 +378,24 @@ export class Renderer {
     const pulse = 0.5 + 0.5 * Math.sin(this.now / 260);
     for (const g of ghosts) {
       const hit = g.k === target;
-      const { x, y } = this.center(g.q, g.r);
+      const { x, y } = this.center(g.k);
+      const cell = this.cell(g.k);
+      const outline = () => roundedPolyPath(ctx, x, y, shapeOf(cell), this.size * tileScale(cell.inr), cell.inr);
       if (g.erase) {
         // eraser: mark the existing tile; the target turns red with a cross
-        roundedHexPath(ctx, x, y, this.size * TILE_SCALE);
+        outline();
         ctx.fillStyle = hit ? 'rgba(255,90,90,0.55)' : `rgba(255,90,90,${0.1 + 0.08 * pulse})`;
         ctx.fill();
         ctx.lineWidth = hit ? 3 : 1.5;
         ctx.strokeStyle = hit ? '#ffffff' : 'rgba(255,90,90,0.3)';
         ctx.stroke();
-        if (hit) drawCross(ctx, x, y, this.size * 0.35, '#ffffff');
+        if (hit) drawCross(ctx, x, y, this.size * Math.min(0.35, cell.inr * 0.45), '#ffffff');
         continue;
       }
-      this.drawTile(g, g.tile, null, hit ? 1 : 0.3 + 0.1 * pulse, 1);
-      if (g.gold) this.goldRim(g, 1, hit ? 1 : 0.4);
+      this.drawTile(g.k, g.tile, null, hit ? 1 : 0.3 + 0.1 * pulse, 1);
+      if (g.gold) this.goldRim(g.k, 1, hit ? 1 : 0.4);
       if (!hit) continue;
-      roundedHexPath(ctx, x, y, this.size * TILE_SCALE);
+      outline();
       ctx.lineWidth = 2.5;
       ctx.strokeStyle = '#ffffff';
       ctx.stroke();
@@ -387,9 +408,9 @@ export class Renderer {
     const x = clientX - rect.left;
     const y = clientY - rect.top;
     let best: Ghost | null = null;
-    let bestD = this.size * 1.1;
+    let bestD = this.size * (this.layout ? circumradius(this.layout) : 1) * 1.1;
     for (const g of ghosts) {
-      const c = this.center(g.q, g.r);
+      const c = this.center(g.k);
       const d = Math.hypot(c.x - x, c.y - y);
       if (d < bestD) {
         bestD = d;
@@ -411,10 +432,11 @@ export class Renderer {
   }
 
   /** Draw a placed or ghost tile. Open (unscored) wedges are dimmed so closed regions stand out. */
-  drawTile(c: { q: number; r: number }, tile: Tile, scored: boolean[] | null, alpha: number, scale: number, at?: { x: number; y: number }): void {
-    const { x, y } = at ?? this.center(c.q, c.r);
+  drawTile(k: string, tile: Tile, scored: boolean[] | null, alpha: number, scale: number): void {
+    const g = this.cell(k);
+    const { x, y } = this.center(k);
     const fade = alpha < 1 ? { into: SLOT_EMPTY, amount: 1 - alpha } : undefined;
-    paintTile(this.ctx, x, y, this.size * scale * TILE_SCALE, tile, scored, this.patternsOn ? this.patterns : null, this.dpr, fade);
+    paintTile(this.ctx, x, y, shapeOf(g), this.size * scale * tileScale(g.inr), g.inr, tile, scored, this.patternsOn ? this.patterns : null, this.dpr, fade);
   }
 
   private drawZoneLines(game: Game): void {
@@ -422,17 +444,17 @@ export class Renderer {
     ctx.save();
     ctx.lineCap = 'round';
     for (const c of game.cells.values()) {
-      const { x, y } = this.center(c.q, c.r);
-      for (let d = 0; d < 6; d++) {
-        const n = game.cellAt(c.q + DIRS[d].q, c.r + DIRS[d].r);
+      const poly = c.g.poly;
+      for (let d = 0; d < game.n; d++) {
+        const n = game.neighbour(c, d)?.[0];
         if (n && n.zone <= c.zone) continue;
         // boundary between this zone and an outer zone (or the board's edge)
         const outer = n ? game.zones[n.zone] : null;
-        const a = corner(d, this.size);
-        const b = corner(d + 1, this.size);
+        const a = this.toScreen(poly[d].x, poly[d].y);
+        const b = this.toScreen(poly[(d + 1) % game.n].x, poly[(d + 1) % game.n].y);
         ctx.beginPath();
-        ctx.moveTo(x + a.x, y + a.y);
-        ctx.lineTo(x + b.x, y + b.y);
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(b.x, b.y);
         if (!outer) {
           ctx.strokeStyle = 'rgba(255,255,255,0.05)';
           ctx.lineWidth = 1.5;
@@ -453,12 +475,19 @@ export class Renderer {
     // one badge per zone, on its outer boundary; each zone uses a different side so they never pile up
     const sides = [0, 5, 1, 3, 4, 2];
     for (const z of game.zones) {
-      const n = z.maxRing;
-      const d = sides[z.idx % sides.length];
-      const p = this.center(DIRS[d].q * n, DIRS[d].r * n);
-      const a = (d * Math.PI) / 3;
-      const bx = p.x + Math.cos(a) * (this.size * SQRT3) / 2;
-      const by = p.y + Math.sin(a) * (this.size * SQRT3) / 2;
+      const a = (sides[z.idx % sides.length] * Math.PI) / 3 + 0.12;
+      const dx = Math.cos(a);
+      const dy = Math.sin(a);
+      // the outermost cell of the zone in that direction, badge on its outer side
+      let far: Cell | null = null;
+      for (const k of z.cells) {
+        const c = game.cells.get(k)!;
+        if (c.ring === z.maxRing && (!far || c.g.x * dx + c.g.y * dy > far.g.x * dx + far.g.y * dy)) far = c;
+      }
+      if (!far) continue;
+      const p = this.toScreen(far.g.x + dx * far.g.inr, far.g.y + dy * far.g.inr);
+      const bx = p.x;
+      const by = p.y;
       const r = Math.min(14, Math.max(9, this.size * 0.3));
       ctx.globalAlpha = 0.5;
       ctx.beginPath();
@@ -487,14 +516,14 @@ export class Renderer {
       if (t < 0) continue;
       ctx.fillStyle = `rgba(255,255,255,${0.75 * (1 - t)})`;
       for (const [k, w] of f.wedges) {
-        const c = game.cells.get(k)!;
-        const { x, y } = this.center(c.q, c.r);
-        const a = corner(w, this.size);
-        const b = corner(w + 1, this.size);
+        const g = game.cells.get(k)!.g;
+        const o = this.toScreen(g.x, g.y);
+        const a = this.toScreen(g.poly[w].x, g.poly[w].y);
+        const b = this.toScreen(g.poly[(w + 1) % game.n].x, g.poly[(w + 1) % game.n].y);
         ctx.beginPath();
-        ctx.moveTo(x, y);
-        ctx.lineTo(x + a.x, y + a.y);
-        ctx.lineTo(x + b.x, y + b.y);
+        ctx.moveTo(o.x, o.y);
+        ctx.lineTo(a.x, a.y);
+        ctx.lineTo(b.x, b.y);
         ctx.closePath();
         ctx.fill();
       }
@@ -575,11 +604,11 @@ export class Renderer {
   }
 }
 
-/** Centroid of wedge w of a cell, in world units (hex radius 1). */
-function wedgeWorld(c: { q: number; r: number }, w: number): { x: number; y: number } {
-  const p = hexToPixel(c.q, c.r, 1);
-  const a = (w * Math.PI) / 3;
-  return { x: p.x + Math.cos(a) * 0.55, y: p.y + Math.sin(a) * 0.55 };
+/** A point inside wedge w of a cell, in world units. */
+function wedgeWorld(g: GridCell, w: number): Pt {
+  const a = g.poly[w];
+  const b = g.poly[(w + 1) % g.poly.length];
+  return { x: g.x + ((a.x + b.x) / 2 - g.x) * 0.65, y: g.y + ((a.y + b.y) / 2 - g.y) * 0.65 };
 }
 
 /** Mix two #rrggbb colours: t=0 gives a, t=1 gives b. */
@@ -596,39 +625,79 @@ function mix(a: string, b: string, t: number): string {
 /** Base colours darkened for wedges whose region is still open. */
 const DIMMED = COLORS.map((c) => mix(c.base, '#000000', 0.26));
 
-/** Tiles are drawn a little smaller than their cell, which leaves the dark gap between neighbours. */
-const TILE_SCALE = 0.92;
+/** Half the dark gap between neighbouring tiles, in world units (the same for every layout). */
+const HALF_GAP = 0.07;
 
-/** Hexagon with softly rounded corners (pointy-top, radius s). */
-function roundedHexPath(ctx: CanvasRenderingContext2D, x: number, y: number, s: number): void {
-  const r = s * 0.14;
-  const pts = Array.from({ length: 6 }, (_, i) => corner(i, s));
+/** Tiles are drawn a little smaller than their cell, which leaves the dark gap between neighbours. */
+function tileScale(inr: number): number {
+  return 1 - HALF_GAP / inr;
+}
+
+/** Tray icons fill this much of their canvas. */
+const ICON_FILL = 0.92;
+
+const shapes = new WeakMap<GridCell, Pt[]>();
+/** A cell's corners relative to its centre (world units). */
+function shapeOf(g: GridCell): Pt[] {
+  let s = shapes.get(g);
+  if (!s) {
+    s = g.poly.map((p) => ({ x: p.x - g.x, y: p.y - g.y }));
+    shapes.set(g, s);
+  }
+  return s;
+}
+
+/** Circumradius of the layout's cells (world units). */
+function circumradius(l: Layout): number {
+  const g = l.cells.get(l.start)!;
+  return Math.hypot(g.poly[0].x - g.x, g.poly[0].y - g.y);
+}
+
+function iconBounds(icon: Pt[]): { w: number; h: number; cx: number; cy: number } {
+  const xs = icon.map((p) => p.x);
+  const ys = icon.map((p) => p.y);
+  const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+  return { w: x1 - x0, h: y1 - y0, cx: (x0 + x1) / 2, cy: (y0 + y1) / 2 };
+}
+
+/** Polygon (corners relative to x,y, scaled by s) with softly rounded corners. */
+function roundedPolyPath(ctx: CanvasRenderingContext2D, x: number, y: number, shape: Pt[], s: number, inr: number): void {
+  const r = inr * 0.16 * s;
+  const n = shape.length;
+  const pts = shape.map((p) => ({ x: x + p.x * s, y: y + p.y * s }));
   ctx.beginPath();
-  ctx.moveTo(x + (pts[5].x + pts[0].x) / 2, y + (pts[5].y + pts[0].y) / 2);
-  for (let i = 0; i < 6; i++) {
+  ctx.moveTo((pts[n - 1].x + pts[0].x) / 2, (pts[n - 1].y + pts[0].y) / 2);
+  for (let i = 0; i < n; i++) {
     const p = pts[i];
-    const n = pts[(i + 1) % 6];
-    ctx.arcTo(x + p.x, y + p.y, x + n.x, y + n.y, r);
+    const q = pts[(i + 1) % n];
+    ctx.arcTo(p.x, p.y, q.x, q.y, r);
   }
   ctx.closePath();
 }
 
-/** Flat-coloured tile: six wedges clipped to a rounded hexagon. */
+/** Flat-coloured tile: one wedge per edge, clipped to the rounded cell shape. */
 function paintTile(
   ctx: CanvasRenderingContext2D,
   x: number,
   y: number,
+  shape: Pt[],
   s: number,
+  inr: number,
   tile: Tile,
   scored: boolean[] | null,
   patterns: (CanvasPattern | null)[] | null,
   dpr: number,
   fade?: { into: string; amount: number },
 ): void {
+  const n = shape.length;
   ctx.save();
-  roundedHexPath(ctx, x, y, s);
+  roundedPolyPath(ctx, x, y, shape, s, inr);
   ctx.clip();
   const big = s * 1.2; // wedges overshoot the rounded clip so the rim stays clean
+  const at = (i: number) => {
+    const p = shape[((i % n) + n) % n];
+    return { x: x + p.x * big, y: y + p.y * big };
+  };
   // Same-coloured neighbouring wedges are filled as one polygon, so no anti-aliasing seams show inside a colour.
   const shade = (w: number) => {
     let col = scored && !scored[w] ? DIMMED[tile[w]] : COLORS[tile[w]].base;
@@ -637,21 +706,21 @@ function paintTile(
     return col;
   };
   let start = 0;
-  while (start < 6 && shade(start) === shade((start + 5) % 6)) start++;
-  if (start === 6) {
+  while (start < n && shade(start) === shade((start + n - 1) % n)) start++;
+  if (start === n) {
     ctx.fillStyle = shade(0);
-    ctx.fillRect(x - big, y - big, big * 2, big * 2);
+    ctx.fillRect(x - big * 2, y - big * 2, big * 4, big * 4);
   } else {
-    for (let i = 0; i < 6; ) {
-      const w0 = (start + i) % 6;
+    for (let i = 0; i < n; ) {
+      const w0 = (start + i) % n;
       const col = shade(w0);
       let len = 1;
-      while (i + len < 6 && shade((start + i + len) % 6) === col) len++;
+      while (i + len < n && shade((start + i + len) % n) === col) len++;
       ctx.beginPath();
       ctx.moveTo(x, y);
       for (let k = 0; k <= len; k++) {
-        const p = corner(w0 + k, big);
-        ctx.lineTo(x + p.x, y + p.y);
+        const p = at(w0 + k);
+        ctx.lineTo(p.x, p.y);
       }
       ctx.closePath();
       ctx.fillStyle = col;
@@ -663,15 +732,15 @@ function paintTile(
     }
   }
   if (patterns) {
-    for (let w = 0; w < 6; w++) {
+    for (let w = 0; w < n; w++) {
       const pat = patterns[tile[w]];
       if (!pat) continue;
-      const a = corner(w, big * 0.97);
-      const b = corner(w + 1, big * 0.97);
+      const a = at(w);
+      const b = at(w + 1);
       ctx.beginPath();
       ctx.moveTo(x, y);
-      ctx.lineTo(x + a.x, y + a.y);
-      ctx.lineTo(x + b.x, y + b.y);
+      ctx.lineTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
       ctx.closePath();
       pat.setTransform(new DOMMatrix().scale(1 / dpr));
       ctx.fillStyle = pat;
@@ -681,8 +750,8 @@ function paintTile(
   ctx.restore();
 }
 
-/** Draw a tile into a small standalone canvas (the tray slots and the dragged copy). */
-export function drawTileIcon(canvas: HTMLCanvasElement, tile: Tile | null): void {
+/** Set up a small standalone canvas and work out where the layout's tile icon goes in it. */
+function iconCanvas(canvas: HTMLCanvasElement, layout: Layout) {
   const dpr = Math.min(window.devicePixelRatio || 1, 3);
   const rect = canvas.getBoundingClientRect();
   canvas.width = Math.round(rect.width * dpr);
@@ -690,9 +759,20 @@ export function drawTileIcon(canvas: HTMLCanvasElement, tile: Tile | null): void
   const ctx = canvas.getContext('2d')!;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, rect.width, rect.height);
+  const b = iconBounds(layout.icon);
+  // icon units: circumradius 1; scale them like a board cell so the gap and rounding match the board
+  const R = circumradius(layout);
+  const inr = layout.cells.get(layout.start)!.inr / R;
+  const fit = Math.min(rect.width / b.w, rect.height / b.h) * ICON_FILL;
+  const s = fit * (1 - HALF_GAP / R / inr);
+  return { ctx, dpr, s, inr, x: rect.width / 2 - b.cx * fit, y: rect.height / 2 - b.cy * fit };
+}
+
+/** Draw a tile into a small standalone canvas (the tray slots and the dragged copy). */
+export function drawTileIcon(canvas: HTMLCanvasElement, tile: Tile | null, layout: Layout): void {
+  const { ctx, dpr, s, inr, x, y } = iconCanvas(canvas, layout);
   if (!tile) return;
-  const s = (Math.min(rect.width / SQRT3, rect.height / 2) * 0.92) * TILE_SCALE;
-  paintTile(ctx, rect.width / 2, rect.height / 2, s, tile, null, null, dpr);
+  paintTile(ctx, x, y, layout.icon, s, inr, tile, null, null, dpr);
 }
 
 function drawCross(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, color: string): void {
@@ -710,24 +790,18 @@ function drawCross(ctx: CanvasRenderingContext2D, x: number, y: number, r: numbe
 }
 
 /** Tray icon for a special tile. */
-export function drawSpecialIcon(canvas: HTMLCanvasElement, sp: Special): void {
-  const dpr = Math.min(window.devicePixelRatio || 1, 3);
-  const rect = canvas.getBoundingClientRect();
-  canvas.width = Math.round(rect.width * dpr);
-  canvas.height = Math.round(rect.height * dpr);
-  const ctx = canvas.getContext('2d')!;
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.clearRect(0, 0, rect.width, rect.height);
-  const s = Math.min(rect.width / SQRT3, rect.height / 2) * 0.92 * TILE_SCALE;
-  const x = rect.width / 2;
-  const y = rect.height / 2;
+export function drawSpecialIcon(canvas: HTMLCanvasElement, sp: Special, layout: Layout): void {
+  const { ctx, dpr, s, inr, x, y } = iconCanvas(canvas, layout);
+  const shape = layout.icon;
+  // symbols sit inside the shape's incircle
+  const sym = s * inr;
   if (sp.kind === 'joker') {
-    paintTile(ctx, x, y, s, [0, 1, 2, 3, 0, 2], null, null, dpr);
+    paintTile(ctx, x, y, shape, s, inr, [0, 1, 2, 3, 0, 2].slice(0, shape.length), null, null, dpr);
     // a white star: "fits anything"
     ctx.beginPath();
     for (let i = 0; i < 10; i++) {
       const a = -Math.PI / 2 + (i * Math.PI) / 5;
-      const rr = i % 2 ? s * 0.2 : s * 0.48;
+      const rr = i % 2 ? sym * 0.25 : sym * 0.6;
       ctx.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr);
     }
     ctx.closePath();
@@ -737,16 +811,16 @@ export function drawSpecialIcon(canvas: HTMLCanvasElement, sp: Special): void {
     ctx.strokeStyle = '#0b0b0b';
     ctx.stroke();
   } else if (sp.kind === 'eraser') {
-    roundedHexPath(ctx, x, y, s);
+    roundedPolyPath(ctx, x, y, shape, s, inr);
     ctx.fillStyle = '#2c2c2c';
     ctx.fill();
     ctx.lineWidth = 2;
     ctx.strokeStyle = ERASE;
     ctx.stroke();
-    drawCross(ctx, x, y, s * 0.35, ERASE);
+    drawCross(ctx, x, y, sym * 0.4, ERASE);
   } else if (sp.tile) {
-    paintTile(ctx, x, y, s, sp.tile, null, null, dpr);
-    roundedHexPath(ctx, x, y, s * 0.9);
+    paintTile(ctx, x, y, shape, s, inr, sp.tile, null, null, dpr);
+    roundedPolyPath(ctx, x, y, shape, s * 0.9, inr);
     ctx.lineWidth = Math.max(2, s * 0.09);
     ctx.strokeStyle = GOLD;
     ctx.stroke();

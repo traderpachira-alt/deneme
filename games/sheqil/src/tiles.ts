@@ -12,40 +12,41 @@ export const COLORS = [
 
 export const NUM_COLORS = COLORS.length;
 
-/** Rotate clockwise by `rot` steps: wedge at index i moves to index i+rot. */
+/** Rotate clockwise by `rot` steps: wedge at index i moves to index i+rot. Works for any edge count. */
 export function rotateTile(tile: Tile, rot: number): Tile {
-  const out = new Array<number>(6);
-  for (let i = 0; i < 6; i++) out[(i + rot) % 6] = tile[i];
+  const n = tile.length;
+  const out = new Array<number>(n);
+  for (let i = 0; i < n; i++) out[(i + rot) % n] = tile[i];
   return out;
 }
 
-// How many contiguous color runs a tile has, and how likely each is.
-const RUN_WEIGHTS: Array<[number, number]> = [
-  [1, 0.1],
-  [2, 0.45],
-  [3, 0.35],
-  [4, 0.1],
-];
+// How many contiguous colour runs a tile has, and how likely each is (per edge count).
+const RUN_WEIGHTS: Record<number, Array<[number, number]>> = {
+  6: [[1, 0.1], [2, 0.45], [3, 0.35], [4, 0.1]],
+  4: [[1, 0.12], [2, 0.5], [3, 0.3], [4, 0.08]],
+  3: [[1, 0.2], [2, 0.5], [3, 0.3]],
+};
 
-function weighted(rng: Rng): number {
+function weighted(rng: Rng, n: number): number {
+  const table = RUN_WEIGHTS[n] ?? RUN_WEIGHTS[6];
   let x = rng();
-  for (const [v, w] of RUN_WEIGHTS) {
-    if (x < w) return v;
+  for (const [v, w] of table) {
+    if (x < w) return Math.min(v, n);
     x -= w;
   }
-  return RUN_WEIGHTS[RUN_WEIGHTS.length - 1][0];
+  return Math.min(table[table.length - 1][0], n);
 }
 
-export function generateTile(rng: Rng, numColors = NUM_COLORS): Tile {
-  const runs = weighted(rng);
-  // Random composition of 6 into `runs` positive parts.
+/** A tile with `n` wedges made of a few contiguous colour runs (neighbouring runs differ). */
+export function generateTile(rng: Rng, n = 6, numColors = NUM_COLORS): Tile {
+  const runs = weighted(rng, n);
+  // Random composition of n into `runs` positive parts.
   const cuts = new Set<number>();
-  while (cuts.size < runs - 1) cuts.add(1 + Math.floor(rng() * 5));
-  const points = [0, ...[...cuts].sort((a, b) => a - b), 6];
+  while (cuts.size < runs - 1) cuts.add(1 + Math.floor(rng() * (n - 1)));
+  const points = [0, ...[...cuts].sort((a, b) => a - b), n];
   const lengths: number[] = [];
   for (let i = 0; i < runs; i++) lengths.push(points[i + 1] - points[i]);
 
-  // Colors: neighbouring runs differ (cyclically).
   const colors: number[] = [];
   for (let i = 0; i < runs; i++) {
     let c: number;
@@ -53,10 +54,7 @@ export function generateTile(rng: Rng, numColors = NUM_COLORS): Tile {
     do {
       c = Math.floor(rng() * numColors);
       guard++;
-    } while (
-      guard < 50 &&
-      ((i > 0 && c === colors[i - 1]) || (i === runs - 1 && runs > 1 && c === colors[0]))
-    );
+    } while (guard < 50 && ((i > 0 && c === colors[i - 1]) || (i === runs - 1 && runs > 1 && c === colors[0])));
     colors.push(c);
   }
 
@@ -64,5 +62,5 @@ export function generateTile(rng: Rng, numColors = NUM_COLORS): Tile {
   lengths.forEach((len, i) => {
     for (let j = 0; j < len; j++) tile.push(colors[i]);
   });
-  return rotateTile(tile, Math.floor(rng() * 6));
+  return rotateTile(tile, Math.floor(rng() * n));
 }

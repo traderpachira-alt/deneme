@@ -1,5 +1,5 @@
 {
   "title": "Sheqil",
-  "description": "Altıgen karoları kenar renklerine göre eşleştir, bölgeleri kapat. Merkeze yakın kurduğun bölge daha çok puan getirir.",
-  "status": "v0.3: görevler, özel karolar, sınır kapatmaz"
+  "description": "Altıgen, kare ya da üçgen karoları kenar renklerine göre eşleştir, bölgeleri kapat. Merkeze yakın kurduğun bölge daha çok puan getirir.",
+  "status": "v0.4: altıgen, kare ve üçgen düzenler"
 }

@@ -1,7 +1,7 @@
 import { sfx } from './audio';
 import { BIG_MULTIPLIER, BIG_REGION, CONTINUE_VALUE, DISCARD_COST, Game, MULTI_BONUS, STREAK_BONUS, UNLOCK_THRESHOLD, type PlaceResult } from './game';
 import { SPECIAL_INFO } from './quests';
-import { key } from './hex';
+import { getLayout, LAYOUT_NAMES, type GridKind } from './grid';
 import { drawSpecialIcon, drawTileIcon, Renderer, type Ghost } from './render';
 import { randomSeed } from './rng';
 import { COLORS, rotateTile, type Tile } from './tiles';
@@ -22,7 +22,12 @@ const specialsEl = $('#specials');
 const streakEl = $('#streak');
 
 const renderer = new Renderer(canvas);
-const BEST_KEY = 'sheqil.best';
+const GRID_KINDS: GridKind[] = ['hex', 'square', 'tri'];
+const isKind = (v: string | null): v is GridKind => GRID_KINDS.includes(v as GridKind);
+/** Board layout of the current game; new games keep the last one chosen. */
+let kind: GridKind = 'hex';
+/** Best scores are kept per layout (the hexagon keeps its original key). */
+const bestKey = () => (kind === 'hex' ? 'sheqil.best' : `sheqil.best.${kind}`);
 
 let game: Game;
 let selected = 0;
@@ -54,13 +59,17 @@ let busy = false; // a modal is open
 const fmt = (v: number) => (v === CONTINUE_VALUE ? '½' : String(v));
 
 function best(): number {
-  return Number(localStorage.getItem(BEST_KEY) ?? 0);
+  return Number(localStorage.getItem(bestKey()) ?? 0);
 }
 
-function newGame(seed = randomSeed()): void {
-  game = new Game(seed);
+function newGame(seed = randomSeed(), grid: GridKind = kind): void {
+  kind = grid;
+  localStorage.setItem('sheqil.grid', kind);
+  game = new Game(seed, kind);
   const url = new URL(location.href);
   url.searchParams.set('seed', seed);
+  if (kind === 'hex') url.searchParams.delete('grid');
+  else url.searchParams.set('grid', kind);
   history.replaceState(null, '', url);
   selected = 0;
   rotations = [0, 0, 0];
@@ -83,7 +92,7 @@ function currentTile(): Tile | null {
 
 function refresh(): void {
   const front = game.frontier();
-  slotFits = game.slots.map((t) => !!t && front.some((c) => game.validRotations(c.q, c.r, t).length > 0));
+  slotFits = game.slots.map((t) => !!t && front.some((c) => game.validRotations(c.k, t).length > 0));
   refreshSlots();
   refreshSpecials();
   refreshQuests();
@@ -99,7 +108,7 @@ function refreshSpecials(): void {
     b.innerHTML = `<canvas></canvas><span>${SPECIAL_INFO[sp.kind].name}</span>`;
     b.addEventListener('pointerdown', (e) => beginPress(e, b, { kind: 'special', i }));
     specialsEl.append(b);
-    drawSpecialIcon(b.querySelector('canvas')!, sp);
+    drawSpecialIcon(b.querySelector('canvas')!, sp, game.layout);
   });
   specialsEl.hidden = !game.specials.length;
 }
@@ -127,7 +136,7 @@ function refreshSlots(): void {
     el.classList.toggle('selected', i === selected);
     el.classList.toggle('nofit', !slotFits[i]);
     const t = game.slots[i];
-    drawTileIcon(el.querySelector('canvas')!, t ? rotateTile(t, rotations[i]) : null);
+    drawTileIcon(el.querySelector('canvas')!, t ? rotateTile(t, rotations[i]) : null, game.layout);
   });
 }
 
@@ -168,14 +177,14 @@ function computeGhosts(src: Source): Ghost[] {
     if (!sp) return [];
     if (sp.kind === 'eraser') {
       return [...game.cells.values()]
-        .filter((c) => game.canErase(c.q, c.r))
-        .map((c) => ({ q: c.q, r: c.r, k: c.k, rot: 0, tile: c.tile!, erase: true }));
+        .filter((c) => game.canErase(c.k))
+        .map((c) => ({ k: c.k, rot: 0, tile: c.tile!, erase: true }));
     }
     if (sp.kind === 'joker') {
       const out: Ghost[] = [];
       for (const c of game.frontier()) {
-        const t = game.jokerTileFor(c.q, c.r);
-        if (t && game.canPlace(c.q, c.r, t)) out.push({ q: c.q, r: c.r, k: c.k, rot: 0, tile: t });
+        const t = game.jokerTileFor(c.k);
+        if (t && game.canPlace(c.k, t)) out.push({ k: c.k, rot: 0, tile: t });
       }
       return out;
     }
@@ -188,10 +197,11 @@ function computeGhosts(src: Source): Ghost[] {
 function ghostsFor(raw: Tile, cur: number): Ghost[] {
   const out: Ghost[] = [];
   for (const c of game.frontier()) {
-    const rots = game.validRotations(c.q, c.r, raw);
+    const rots = game.validRotations(c.k, raw);
     if (!rots.length) continue;
-    const rot = rots.includes(cur) ? cur : rots.reduce((a, b) => ((a - cur + 6) % 6 <= (b - cur + 6) % 6 ? a : b));
-    out.push({ q: c.q, r: c.r, k: c.k, rot, tile: rotateTile(raw, rot) });
+    const n = game.n;
+    const rot = rots.includes(cur) ? cur : rots.reduce((a, b) => ((a - cur + n) % n <= (b - cur + n) % n ? a : b));
+    out.push({ k: c.k, rot, tile: rotateTile(raw, rot) });
   }
   return out;
 }
@@ -208,11 +218,11 @@ function select(i: number): void {
 }
 
 function rotate(dir: number): void {
-  rotations[selected] = (rotations[selected] + dir + 6) % 6;
+  rotations[selected] = (rotations[selected] + dir + game.n) % game.n;
   sfx.rotate();
   const el = slotEls[selected].querySelector('canvas')!;
   el.style.transition = 'none';
-  el.style.transform = `rotate(${-60 * dir}deg)`;
+  el.style.transform = `rotate(${(-360 / game.n) * dir}deg)`;
   refreshSlots();
   requestAnimationFrame(() => {
     el.style.transition = '';
@@ -224,30 +234,30 @@ function rotate(dir: number): void {
   }
 }
 
-function place(slot: number, q: number, r: number, rot: number): void {
-  const res = game.place(slot, q, r, rot);
+function place(slot: number, k: string, rot: number): void {
+  const res = game.place(slot, k, rot);
   if (!res) return;
   rotations[slot] = 0;
-  afterMove(res, q, r);
+  afterMove(res, k);
 }
 
-function useSpecial(i: number, q: number, r: number, rot: number): void {
-  const before = game.cellAt(q, r)?.tile;
-  const res = game.useSpecial(i, q, r, rot);
+function useSpecial(i: number, k: string, rot: number): void {
+  const before = game.cells.get(k)?.tile;
+  const res = game.useSpecial(i, k, rot);
   if (!res) return;
   if (res.erased && before) {
-    renderer.erased(q, r, before);
+    renderer.erased(k, before);
     sfx.invalid();
     renderer.frameShape(game);
     refresh();
     return;
   }
-  afterMove(res, q, r);
+  afterMove(res, k);
 }
 
 /** Feedback after a tile landed: effects, chain bonus, missions, unlocks. */
-function afterMove(res: PlaceResult, q: number, r: number): void {
-  renderer.tilePlaced(key(q, r));
+function afterMove(res: PlaceResult, k: string): void {
+  renderer.tilePlaced(k);
   sfx.place();
   res.regions.forEach((reg, i) => {
     renderer.regionClosed(game, reg, i);
@@ -257,7 +267,7 @@ function afterMove(res: PlaceResult, q: number, r: number): void {
     const parts = [];
     if (res.regions.length > 1) parts.push(`${res.regions.length} bölge birden`);
     if (res.streak > 1) parts.push(`seri ${res.streak}`);
-    renderer.chainPopup(q, r, `+${res.bonus}`, parts.join(' · '), res.regions.length * 140 + 150);
+    renderer.chainPopup(k, `+${res.bonus}`, parts.join(' · '), res.regions.length * 140 + 150);
   }
   let delay = 250;
   for (const d of res.questsDone) {
@@ -274,7 +284,7 @@ function afterMove(res: PlaceResult, q: number, r: number): void {
       sfx.unlock();
     }, delay);
   }
-  if (game.score > best()) localStorage.setItem(BEST_KEY, String(game.score));
+  if (game.score > best()) localStorage.setItem(bestKey(), String(game.score));
   renderer.frameShape(game);
   refresh();
   if (res.boardFull) setTimeout(boardFull, 1100);
@@ -330,6 +340,7 @@ function showHelp(): void {
        <li>Aynı renkteki parçalar birleşip bölge oluşturur. Bölgenin her kenarı başka bir karoya değince <b>kapanır</b> ve puan verir. <b>Tahtanın dış sınırı kapatmaz:</b> sınıra değen bölge açık kalır.</li>
        <li>Her karo bulunduğu halkanın değerini taşır: <b>merkez ×3</b>, <b>orta ×2</b>, <b>dış ×1</b>. ${BIG_REGION}+ karolu bölgeler <b>×${BIG_MULTIPLIER}</b> puan.</li>
        <li>Halkalar sırayla açılır: içteki bölge %${Math.round(UNLOCK_THRESHOLD * 100)} dolunca bir dıştaki açılır.</li>
+       <li>Yeni oyunda tahta düzenini seçebilirsin: <b>altıgen</b> (6 kenar), <b>kare</b> (4) ya da <b>üçgen</b> (3). Her düzenin rekoru ayrı.</li>
        <li>Tahta dolunca istersen <b>devam et</b>: yeni bir dış halka gelir ama değeri ×½.</li>
        <li>"Değiştir" seçili karoyu atar (−${DISCARD_COST}). Hiçbir karo sığmıyorsa ücretsizdir.</li>
        <li><b>Zincir:</b> tek karoyla birden fazla bölge kapatırsan her ek bölge +${MULTI_BONUS}. Art arda bölge kapatan her hamle seriyi büyütür: seri başına +${STREAK_BONUS}.</li>
@@ -358,8 +369,8 @@ function boardFull(): void {
      ${openCount() ? `<b>${openCount()} bölge</b> sınıra değdiği için açık kaldı.` : ''}</p>
      <p class="muted">Devam edersen bu düzen kalır ve etrafına yeni bir halka eklenir. Sınırdaki açık bölgeleri orada kapatabilirsin. Yeni halkadaki karolar ×½ değerinde.</p>`,
     [
-      { label: 'Bitir', action: finish },
-      {
+      { label: 'Bitir', action: finish, primary: !game.canContinue() },
+      ...(game.canContinue() ? [{
         label: 'Devam et (×½ halka)',
         primary: true,
         action: () => {
@@ -369,7 +380,7 @@ function boardFull(): void {
           sfx.unlock();
           refresh();
         },
-      },
+      }] : []),
     ],
   );
 }
@@ -382,7 +393,7 @@ function finish(): void {
   game.finish();
   const prevBest = best();
   const record = game.score > prevBest || (game.score === prevBest && game.score > 0);
-  if (game.score > prevBest) localStorage.setItem(BEST_KEY, String(game.score));
+  if (game.score > prevBest) localStorage.setItem(bestKey(), String(game.score));
   refresh();
   showModal(
     `<h2>${record ? 'Yeni rekor!' : 'Oyun bitti'}</h2>
@@ -424,10 +435,11 @@ function updateDrag(): void {
   const cx = drag.x;
   const cy = drag.y - lift;
   // floating copy at the board's current zoom (the icon fills 92% of the box)
-  dragCanvas.style.width = `${(Math.sqrt(3) * renderer.size) / 0.92}px`;
-  dragCanvas.style.height = `${(2 * renderer.size) / 0.92}px`;
-  if (drag.src.kind === 'slot') drawTileIcon(dragCanvas, currentTile());
-  else drawSpecialIcon(dragCanvas, game.specials[drag.src.i]);
+  const box = renderer.dragBox();
+  dragCanvas.style.width = `${box.w}px`;
+  dragCanvas.style.height = `${box.h}px`;
+  if (drag.src.kind === 'slot') drawTileIcon(dragCanvas, currentTile(), game.layout);
+  else drawSpecialIcon(dragCanvas, game.specials[drag.src.i], game.layout);
   dragEl.style.transform = `translate(${cx}px, ${cy}px) translate(-50%, -50%)`;
   const t = renderer.snapTarget(drag.ghosts, cx, cy);
   if (t?.k !== drag.target?.k && t) sfx.rotate();
@@ -449,8 +461,8 @@ function endDrag(drop: boolean): void {
     return;
   }
   if (!drop || !d.target) return;
-  if (d.src.kind === 'slot') place(d.src.i, d.target.q, d.target.r, d.target.rot);
-  else useSpecial(d.src.i, d.target.q, d.target.r, d.target.rot);
+  if (d.src.kind === 'slot') place(d.src.i, d.target.k, d.target.rot);
+  else useSpecial(d.src.i, d.target.k, d.target.rot);
 }
 
 function cancelDrag(): void {
@@ -495,12 +507,38 @@ window.addEventListener(
 
 $('#btn-discard').addEventListener('click', discard);
 $('#btn-help').addEventListener('click', showHelp);
-$('#btn-new').addEventListener('click', () =>
-  showModal('<h2>Yeni oyun?</h2><p>Bu oyun kaybolacak.</p>', [
-    { label: 'Vazgeç', action: () => {} },
-    { label: 'Yeni oyun', primary: true, action: () => newGame() },
-  ]),
-);
+/** Small outline of a layout's tile, for the picker. */
+function layoutIcon(k: GridKind): string {
+  const pts = getLayout(k).icon;
+  const xs = pts.map((p) => p.x);
+  const ys = pts.map((p) => p.y);
+  const cx = (Math.min(...xs) + Math.max(...xs)) / 2;
+  const cy = (Math.min(...ys) + Math.max(...ys)) / 2;
+  const d = pts.map((p) => `${(12 + (p.x - cx) * 10).toFixed(1)},${(12 + (p.y - cy) * 10).toFixed(1)}`).join(' ');
+  return `<svg viewBox="0 0 24 24" aria-hidden="true"><polygon points="${d}"/></svg>`;
+}
+
+$('#btn-new').addEventListener('click', () => {
+  let pick = kind;
+  showModal(
+    `<h2>Yeni oyun</h2>
+     <p class="muted">Tahta düzenini seç. Her düzenin rekoru ayrı tutulur.</p>
+     <div class="layouts">${GRID_KINDS.map(
+       (k) => `<button type="button" class="layout-pick${k === kind ? ' on' : ''}" data-kind="${k}">${layoutIcon(k)}<span>${LAYOUT_NAMES[k]}</span><em>${getLayout(k).edges} kenar · rekor ${Number(localStorage.getItem(k === 'hex' ? 'sheqil.best' : `sheqil.best.${k}`) ?? 0)}</em></button>`,
+     ).join('')}</div>
+     <p class="muted">Şu anki oyun kaybolacak.</p>`,
+    [
+      { label: 'Vazgeç', action: () => {} },
+      { label: 'Başla', primary: true, action: () => newGame(undefined, pick) },
+    ],
+  );
+  modalBody.querySelectorAll<HTMLButtonElement>('.layout-pick').forEach((b) =>
+    b.addEventListener('click', () => {
+      pick = b.dataset.kind as GridKind;
+      modalBody.querySelectorAll('.layout-pick').forEach((x) => x.classList.toggle('on', x === b));
+    }),
+  );
+});
 $('#btn-end').addEventListener('click', () => {
   if (game.finished) return finish();
   showModal('<h2>Oyunu bitir?</h2><p>Şu anki skorun kaydedilir.</p>', [
@@ -558,7 +596,9 @@ new ResizeObserver(relayout).observe(questsEl);
 // ---- go -----------------------------------------------------------------------
 
 const params = new URLSearchParams(location.search);
-newGame(params.get('seed') || undefined);
+const urlGrid = params.get('grid');
+const savedGrid = localStorage.getItem('sheqil.grid');
+newGame(params.get('seed') || undefined, isKind(urlGrid) ? urlGrid : isKind(savedGrid) ? savedGrid : 'hex');
 if (!localStorage.getItem('sheqil.seenHelp')) showHelp();
 
 function frame(): void {
@@ -568,4 +608,4 @@ function frame(): void {
 requestAnimationFrame(frame);
 
 // For automated tests and the console.
-(window as unknown as { sheqil: unknown }).sheqil = { get game() { return game; }, place: (slot: number, q: number, r: number, rot: number) => place(slot, q, r, rot), special: (i: number, q: number, r: number, rot: number) => useSpecial(i, q, r, rot), screen: (q: number, r: number) => { const b = canvas.getBoundingClientRect(); const p = renderer.center(q, r); return { x: b.left + p.x, y: b.top + p.y, size: renderer.size }; } };
+(window as unknown as { sheqil: unknown }).sheqil = { get game() { return game; }, newGame: (seed?: string, grid?: GridKind) => newGame(seed, grid), place: (slot: number, k: string, rot: number) => place(slot, k, rot), special: (i: number, k: string, rot: number) => useSpecial(i, k, rot), screen: (k: string) => { const b = canvas.getBoundingClientRect(); const p = renderer.center(k); return { x: b.left + p.x, y: b.top + p.y, size: renderer.size }; } };

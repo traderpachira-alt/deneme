@@ -1,11 +1,11 @@
-# Sheqil: tasarım dokümanı (v0.3)
+# Sheqil: tasarım dokümanı (v0.4)
 
 Tessel'in karo eşleştirme fikrinden esinlenen ama kodu sıfırdan yazılmış bir bulmaca oyunu.
 Tessel'den kod, görsel ya da isim alınmadı.
 
 ## Çekirdek döngü
 1. Altta 3 karo var. Birini seç, döndür, tahtaya koy.
-2. Karo altıgen ve 6 üçgen dilimden oluşuyor. Her dilimin bir arazi rengi var: Su, Orman, Tarla, Toprak.
+2. Karo her kenarı için bir dilime ayrılıyor (altıgende 6, karede 4, üçgende 3). Her dilimin bir arazi rengi var: Su, Orman, Tarla, Toprak.
 3. Komşu karoyla **değen kenarların renkleri aynı olmalı**.
 4. Aynı renkli dilimler birleşip bölge oluşturuyor. Bölgenin her kenarı başka bir karoya değince bölge **kapanıyor** ve puan veriyor.
    - **Tahtanın dış sınırı kapatmıyor (v0.3):** Sınıra değen bölge açık kalıyor; oyuncu bölgeyi gerçekten karolarla çevirmek zorunda.
@@ -13,7 +13,23 @@ Tessel'den kod, görsel ya da isim alınmadı.
    - Devam edilince yeni halka sınırdaki açık bölgeleri kapatma şansı veriyor.
 5. Karolar sadece dolu bir karoya komşu hücrelere konabiliyor. İlk karo bunun dışında.
 
+## Tahta düzenleri (v0.4)
+Yeni oyun ekranında üç düzenden biri seçiliyor. Adreste `?grid=square` ya da `?grid=tri` ile de açılıyor. Her düzenin rekoru ayrı tutuluyor.
+
+| Düzen | Kenar | Merkez ×3 | Orta ×2 | Dış ×1 | Toplam hücre | Oyun boyu |
+|---|---|---|---|---|---|---|
+| Altıgen | 6 | 7 | 30 | 24 | 61 | 60 hamle |
+| Kare | 4 | 9 | 16 | 24 | 49 | 48 hamle |
+| Üçgen | 3 | 24 | 30 | 42 | 96 | 95 hamle |
+
+- **Kare:** Komşu sayısı az olduğu için karolar daha kolay sığıyor ama bölgeler küçük kalıyor. Kısa ve hızlı bir oyun.
+- **Üçgen:** 3 dilimli küçük karolar, çok sayıda hamle. Bölgeler sık kapanıyor, zincir ve görevler daha çok devreye giriyor. Merkez, orijin etrafındaki 6 üçgenden oluşan bir altıgen.
+- Halkalar köşe paylaşan hücreler üzerinden sayılıyor. Bu yüzden kare tahta kare, üçgen tahta altıgen biçiminde büyüyor.
+- **Teknik:** Oyun mantığı artık sadece "bu kenarın komşusu kim, komşunun hangi kenarı değiyor" bilgisini kullanıyor (`src/grid.ts`). Yeni bir düzen eklemek için çokgen hücreleri üretmek yetiyor.
+- **Simülasyon** (60 oyun, rastgele bot): altıgen ~330, kare ~210, üçgen ~560 puan. Hepsinde tahta doluyor.
+
 ## Halkalar (bölge sistemi)
+Altıgen düzende:
 | Bölge | Halka | Karo değeri |
 |---|---|---|
 | Merkez | 0–1 (7 hücre) | ×3 |
@@ -78,12 +94,15 @@ Görev ödülü olarak geliyor ve normal karo gibi sürükleniyor.
 
 ## Yol haritası
 1. **v0.1:** altıgen tahta, halkalar, sırayla açılma, puanlama, devam, değiştirme, geri bildirim efektleri.
-2. **v0.2 (bu sürüm):** zincir bonusları, görevler, özel karolar (joker, silgi, altın).
-3. **Sırada:**
-   - Diğer karo düzenleri: kare, üçgen, belki baklava. Oyun mantığı kenar ve komşu üzerinden çalıştığı için genelleştirilebilir.
+2. **v0.2:** zincir bonusları, görevler, özel karolar (joker, silgi, altın).
+3. **v0.3:** tahtanın sınırı bölge kapatmıyor.
+4. **v0.4 (bu sürüm):** kare ve üçgen tahta düzenleri, düzen başına rekor.
+5. **Sırada:**
+   - Belki baklava ya da karışık (kare + üçgen) düzenler.
    - Tahta özellikleri (×2 hücreler, engeller, farklı tahta şekilleri) ve roguelite seviye yapısı.
    - Günlük meydan okuma ve kapanan bölgelerin küçük manzaralara dönüşmesi.
 
 ## Ayarlanabilir değerler
-- `src/game.ts` dosyasının başında: `BASE_ZONES`, `CONTINUE_VALUE`, `UNLOCK_THRESHOLD`, `BIG_REGION`, `DISCARD_COST`, `HELPER_CHANCE`, `MULTI_BONUS`, `STREAK_BONUS`, `STREAK_BONUS_MAX`, `QUEST_FALLBACK_POINTS`.
+- `src/game.ts` dosyasının başında: `CONTINUE_VALUE`, `UNLOCK_THRESHOLD`, `BIG_REGION`, `DISCARD_COST`, `HELPER_CHANCE`, `MULTI_BONUS`, `STREAK_BONUS`, `STREAK_BONUS_MAX`, `QUEST_FALLBACK_POINTS`.
 - Görev hedefleri `src/quests.ts` dosyasında.
+- Düzenlerin halkaları ve hücre boyları `src/grid.ts` dosyasında (`ZONES`).
