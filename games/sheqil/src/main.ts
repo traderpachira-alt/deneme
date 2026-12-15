@@ -220,7 +220,7 @@ function select(i: number): void {
 }
 
 function rotate(dir: number): void {
-  // only turns that map the shape onto itself (a kite or a pentagon cannot turn at all)
+  // only turns that map the shape onto itself (a rhombus only turns 180°)
   const turns = game.layout.rotations;
   const el = slotEls[selected].querySelector('canvas')!;
   if (turns.length < 2) {
@@ -384,7 +384,7 @@ function showHelp(then?: () => void): void {
        touch
          ? 'Karoya dokunursan döner. Bıraktığında karo, sığdığı yöne kendiliğinden döner.'
          : 'Karoya tıklayınca ya da R tuşu / fare tekerleğiyle döner. Bıraktığında karo sığdığı yöne kendiliğinden döner.'
-     } Yeni oyunda altı tahta düzeninden birini seçebilirsin: altıgen, kare, üçgen, baklava, beşgen, uçurtma. Baklava sadece ters dönebilir; beşgen ve uçurtma hiç dönmez, karo bıraktığın hücreye göre oturur.</p>`,
+     } Oyun açılırken dört şekilden birini seçersin: altıgen, kare, üçgen, baklava. Baklava sadece ters dönebilir (180°).</p>`,
     [{ label: 'Oyna', primary: true, action: () => then?.() }],
     { dismissible: !then },
   );
@@ -580,8 +580,6 @@ const SAMPLE: Record<GridKind, Tile> = {
   square: [0, 1, 2, 3],
   tri: [0, 2, 1],
   rhomb: [3, 2, 0, 1],
-  cairo: [1, 0, 2, 3, 2],
-  kite: [2, 0, 1, 3],
 };
 
 /** "6 kenar", plus how the tile can turn when it cannot turn freely. */

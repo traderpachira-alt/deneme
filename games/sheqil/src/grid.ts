@@ -5,7 +5,7 @@
 // The game only needs: each edge's neighbour cell and which of the neighbour's edges touches it.
 import { corner, hexToPixel, SQRT3 } from './hex';
 
-export type GridKind = 'hex' | 'square' | 'tri' | 'rhomb' | 'cairo' | 'kite';
+export type GridKind = 'hex' | 'square' | 'tri' | 'rhomb';
 
 export interface Pt {
   x: number;
@@ -40,7 +40,7 @@ export interface Layout {
   name: string;
   /** Edges (and wedges) per cell. */
   edges: number;
-  /** Turns that map the shape onto itself (in edge steps). A hexagon has 0..5, a kite only 0. */
+  /** Turns that map the shape onto itself (in edge steps). A hexagon has 0..5, a rhombus 0 and 2. */
   rotations: number[];
   /** Zones from the centre outwards. */
   zones: ZoneDef[];
@@ -65,19 +65,15 @@ const ZONES: Record<GridKind, ZoneDef[]> = {
   square: zones3(1, 2, 3),
   tri: zones3(1, 2, 3),
   rhomb: zones3(1, 2, 3),
-  cairo: zones3(1, 2, 3),
-  kite: zones3(1, 2, 3),
 };
 
-export const GRID_KINDS: GridKind[] = ['hex', 'square', 'tri', 'rhomb', 'cairo', 'kite'];
+export const GRID_KINDS: GridKind[] = ['hex', 'square', 'tri', 'rhomb'];
 
 export const LAYOUT_NAMES: Record<GridKind, string> = {
   hex: 'Altıgen',
   square: 'Kare',
   tri: 'Üçgen',
   rhomb: 'Baklava',
-  cairo: 'Beşgen',
-  kite: 'Uçurtma',
 };
 
 const r4 = (v: number) => Math.round(v * 1e4) / 1e4;
@@ -96,7 +92,6 @@ function hexCentres(extent: number, R: number): Pt[] {
 function rawCells(kind: GridKind, extent: number): RawCell[] {
   const out: RawCell[] = [];
   const at = (c: Pt, p: Pt): Pt => ({ x: c.x + p.x, y: c.y + p.y });
-  const mid = (a: Pt, b: Pt): Pt => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
   if (kind === 'hex') {
     for (const c of hexCentres(extent, 1)) out.push(Array.from({ length: 6 }, (_, i) => at(c, corner(i, 1))));
   } else if (kind === 'square') {
@@ -128,35 +123,6 @@ function rawCells(kind: GridKind, extent: number): RawCell[] {
       const v = (i: number) => at(c, corner(i, R));
       for (const i of [0, 2, 4]) out.push([c, v(i), v(i + 1), v(i + 2)]);
     }
-  } else if (kind === 'kite') {
-    // every hexagon split into six kites: centre, edge midpoint, corner, next edge midpoint
-    const R = 2.45;
-    for (const c of hexCentres(extent, R)) {
-      const v = (i: number) => at(c, corner(i, R));
-      for (let i = 0; i < 6; i++) out.push([c, mid(v(i), v(i + 1)), v(i + 1), mid(v(i + 1), v(i + 2))]);
-    }
-  } else {
-    // Cairo pentagons. Four-way corners sit on a square lattice (spacing 2); every lattice square holds a short
-    // "bow-tie" edge, horizontal and vertical in a checkerboard. With a = 0.5486 all five sides are equal.
-    const a = 0.5486;
-    const k = 1.12;
-    const P = (x: number, y: number): Pt => ({ x: x * k, y: y * k });
-    for (let i = -extent; i <= extent; i++)
-      for (let j = -extent; j <= extent; j++) {
-        const x = 2 * i;
-        const y = 2 * j;
-        if ((i + j) % 2 === 0) {
-          const A = P(x + 1 - a, y + 1);
-          const B = P(x + 1 + a, y + 1);
-          out.push([P(x, y + 2), A, B, P(x + 2, y + 2), P(x + 1, y + 3 - a)]);
-          out.push([P(x, y), P(x + 1, y - 1 + a), P(x + 2, y), B, A]);
-        } else {
-          const C = P(x + 1, y + 1 - a);
-          const D = P(x + 1, y + 1 + a);
-          out.push([P(x, y), C, D, P(x, y + 2), P(x - 1 + a, y + 1)]);
-          out.push([P(x + 2, y), P(x + 3 - a, y + 1), P(x + 2, y + 2), D, C]);
-        }
-      }
   }
   // make every polygon clockwise on screen (positive signed area with y down)
   for (const poly of out) {
@@ -271,7 +237,7 @@ export function getLayout(kind: GridKind): Layout {
       byVertex.get(vk)!.push(ci);
     }),
   );
-  // when the origin is a corner (triangles, rhombi, kites, pentagons) every cell around it is ring 0
+  // when the origin is a corner (triangles, rhombi) every cell around it is ring 0
   let frontier = byVertex.get(vkey({ x: 0, y: 0 })) ?? [];
   if (frontier.length < 2)
     frontier = [cells.reduce((best, c, i) => (Math.hypot(c.x, c.y) < Math.hypot(cells[best].x, cells[best].y) ? i : best), 0)];
