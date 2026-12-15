@@ -15,6 +15,7 @@
         <div class="hud">
           <div class="score-pill"><b id="score">0</b></div>
           <div class="best">En iyi <b id="best">0</b></div>
+          <div class="streak" id="streak" hidden></div>
           <div class="icons">
             <button id="btn-help" title="Nasıl oynanır" aria-label="Nasıl oynanır"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.2 9a3 3 0 1 1 4.3 2.7c-.9.5-1.5 1.1-1.5 2.1v.7"/><circle cx="12" cy="18" r="1.1" fill="currentColor" stroke="none"/></svg></button>
             <button id="btn-sound" title="Ses aç/kapat" aria-label="Ses aç/kapat"></button>
@@ -22,9 +23,11 @@
             <button id="btn-end" title="Oyunu bitir" aria-label="Oyunu bitir"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 21V4"/><path d="M6 4h11l-2.5 4L17 12H6"/></svg></button>
           </div>
         </div>
+        <div id="quests" aria-live="polite"></div>
         <div id="status" aria-live="polite"></div>
       </main>
       <aside class="tray">
+        <div class="specials" id="specials"></div>
         <div class="slots">
           <button class="slot" data-slot="0" aria-label="Karo 1"><canvas></canvas></button>
           <button class="slot" data-slot="1" aria-label="Karo 2"><canvas></canvas></button>

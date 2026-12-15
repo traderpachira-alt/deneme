@@ -1,5 +1,5 @@
 import { corner, DIRS, hexToPixel, SQRT3 } from './hex';
-import type { Game, Region } from './game';
+import type { Game, Region, Special } from './game';
 import { COLORS, type Tile } from './tiles';
 
 // ---- Effects --------------------------------------------------------------
@@ -42,12 +42,16 @@ export interface Ghost {
   k: string;
   rot: number;
   tile: Tile;
+  /** Special tiles: gold rim, or an eraser aimed at an existing tile. */
+  gold?: boolean;
+  erase?: boolean;
 }
 
 const BG = '#0b0b0b';
 const SLOT_EMPTY = '#232323';
-const SLOT_LOCKED = '#151515';
 const ACCENT = '#b9dc72';
+const GOLD = '#f2c14e';
+const ERASE = '#ff5a5a';
 
 function easeOutBack(t: number): number {
   const c1 = 1.70158;
@@ -109,6 +113,8 @@ export class Renderer {
   private cam = { wx: 0, wy: 0, size: 0 };
   private camTarget = { wx: 0, wy: 0, size: 30 };
   private patternSize = 0;
+  /** Screen space covered by HUD panels (CSS px); the camera frames the shape in what is left. */
+  insets = { top: 0, right: 0, bottom: 0, left: 0 };
   private lastFrame = 0;
   private patterns: (CanvasPattern | null)[] = [];
   /** Colour-blind aid: textured terrains (off by default, toggled in the help card). */
@@ -161,9 +167,9 @@ export class Renderer {
    * The game starts close on the centre tile and zooms out slowly as the shape grows.
    */
   frameShape(game: Game): void {
-    const W = this.canvas.clientWidth;
-    const H = this.canvas.clientHeight;
-    if (!W || !H) return;
+    const W = this.canvas.clientWidth - this.insets.left - this.insets.right;
+    const H = this.canvas.clientHeight - this.insets.top - this.insets.bottom;
+    if (W <= 0 || H <= 0) return;
     let minX = Infinity;
     let maxX = -Infinity;
     let minY = Infinity;
@@ -212,8 +218,8 @@ export class Renderer {
   /** Screen position (CSS px within the canvas) of a world point. */
   private toScreen(wx: number, wy: number): { x: number; y: number } {
     return {
-      x: this.canvas.clientWidth / 2 + (wx - this.cam.wx) * this.size,
-      y: this.canvas.clientHeight / 2 + (wy - this.cam.wy) * this.size,
+      x: this.insets.left + (this.canvas.clientWidth - this.insets.left - this.insets.right) / 2 + (wx - this.cam.wx) * this.size,
+      y: this.insets.top + (this.canvas.clientHeight - this.insets.top - this.insets.bottom) / 2 + (wy - this.cam.wy) * this.size,
     };
   }
 
@@ -270,6 +276,44 @@ export class Renderer {
     if (region.big) this.shake = { mag: Math.min(10, 2 + region.cells.length * 0.6), t0 };
   }
 
+  /** Gold tiles carry a gold rim. */
+  private goldRim(c: { q: number; r: number }, scale: number, alpha = 1): void {
+    const ctx = this.ctx;
+    const { x, y } = this.center(c.q, c.r);
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    roundedHexPath(ctx, x, y, this.size * scale * TILE_SCALE * 0.9);
+    ctx.lineWidth = Math.max(2, this.size * 0.09);
+    ctx.strokeStyle = GOLD;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  /** Floating text for chain bonuses, shown over the placed tile. */
+  chainPopup(q: number, r: number, text: string, sub: string, delayMs: number): void {
+    const p = hexToPixel(q, r, 1);
+    this.popups.push({ x: p.x, y: p.y - 0.4, text, sub, color: ACCENT, t0: performance.now() + delayMs, big: true });
+  }
+
+  /** Puff of dust where the eraser removed a tile. */
+  erased(q: number, r: number, colors: number[]): void {
+    const p = hexToPixel(q, r, 1);
+    for (let i = 0; i < 40; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const sp = (0.3 + Math.random() * 1.6) / 30;
+      this.particles.push({
+        x: p.x + Math.cos(a) * 0.4,
+        y: p.y + Math.sin(a) * 0.4,
+        vx: Math.cos(a) * sp,
+        vy: Math.sin(a) * sp - 0.6 / 30,
+        life: 0,
+        max: 30 + Math.random() * 25,
+        color: COLORS[colors[i % colors.length]].base,
+        size: (2 + Math.random() * 3) / 30,
+      });
+    }
+  }
+
   banner(text: string): void {
     this.banners.push({ text, t0: performance.now() });
   }
@@ -295,8 +339,12 @@ export class Renderer {
     }
 
     this.drawZoneLines(game);
-    this.drawPlaceholders(game);
-    for (const c of game.cells.values()) if (c.tile) this.drawTile(c, c.tile, c.scored, 1, this.placeScale(c.k));
+    for (const c of game.cells.values()) {
+      if (!c.tile) continue;
+      const sc = this.placeScale(c.k);
+      this.drawTile(c, c.tile, c.scored, 1, sc);
+      if (c.gold) this.goldRim(c, sc);
+    }
     this.drawFlashes(game);
     this.drawGhosts(ghosts, target);
     this.drawParticles();
@@ -311,9 +359,21 @@ export class Renderer {
     const pulse = 0.5 + 0.5 * Math.sin(this.now / 260);
     for (const g of ghosts) {
       const hit = g.k === target;
-      this.drawTile(g, g.tile, null, hit ? 1 : 0.3 + 0.1 * pulse, 1);
-      if (!hit) continue;
       const { x, y } = this.center(g.q, g.r);
+      if (g.erase) {
+        // eraser: mark the existing tile; the target turns red with a cross
+        roundedHexPath(ctx, x, y, this.size * TILE_SCALE);
+        ctx.fillStyle = hit ? 'rgba(255,90,90,0.55)' : `rgba(255,90,90,${0.1 + 0.08 * pulse})`;
+        ctx.fill();
+        ctx.lineWidth = hit ? 3 : 1.5;
+        ctx.strokeStyle = hit ? '#ffffff' : 'rgba(255,90,90,0.3)';
+        ctx.stroke();
+        if (hit) drawCross(ctx, x, y, this.size * 0.35, '#ffffff');
+        continue;
+      }
+      this.drawTile(g, g.tile, null, hit ? 1 : 0.3 + 0.1 * pulse, 1);
+      if (g.gold) this.goldRim(g, 1, hit ? 1 : 0.4);
+      if (!hit) continue;
       roundedHexPath(ctx, x, y, this.size * TILE_SCALE);
       ctx.lineWidth = 2.5;
       ctx.strokeStyle = '#ffffff';
@@ -350,18 +410,6 @@ export class Renderer {
     return 0.55 + 0.45 * easeOutBack(Math.max(0, t));
   }
 
-  /** Dark slots on the empty cells next to the shape: where the next tile can go. */
-  private drawPlaceholders(game: Game): void {
-    const ctx = this.ctx;
-    for (const c of game.cells.values()) {
-      if (c.tile || !DIRS.some((d) => game.cellAt(c.q + d.q, c.r + d.r)?.tile)) continue;
-      const { x, y } = this.center(c.q, c.r);
-      roundedHexPath(ctx, x, y, this.size * TILE_SCALE);
-      ctx.fillStyle = game.zones[c.zone].unlocked ? SLOT_EMPTY : SLOT_LOCKED;
-      ctx.fill();
-    }
-  }
-
   /** Draw a placed or ghost tile. Open (unscored) wedges are dimmed so closed regions stand out. */
   drawTile(c: { q: number; r: number }, tile: Tile, scored: boolean[] | null, alpha: number, scale: number, at?: { x: number; y: number }): void {
     const { x, y } = at ?? this.center(c.q, c.r);
@@ -386,15 +434,15 @@ export class Renderer {
         ctx.moveTo(x + a.x, y + a.y);
         ctx.lineTo(x + b.x, y + b.y);
         if (!outer) {
-          ctx.strokeStyle = 'rgba(255,255,255,0.1)';
+          ctx.strokeStyle = 'rgba(255,255,255,0.05)';
           ctx.lineWidth = 1.5;
           ctx.setLineDash([]);
         } else if (outer.unlocked) {
-          ctx.strokeStyle = 'rgba(185,220,114,0.35)';
+          ctx.strokeStyle = 'rgba(185,220,114,0.16)';
           ctx.lineWidth = 1.5;
           ctx.setLineDash([]);
         } else {
-          ctx.strokeStyle = 'rgba(255,255,255,0.14)';
+          ctx.strokeStyle = 'rgba(255,255,255,0.07)';
           ctx.lineWidth = 1.5;
           ctx.setLineDash([4, 6]);
         }
@@ -411,7 +459,8 @@ export class Renderer {
       const a = (d * Math.PI) / 3;
       const bx = p.x + Math.cos(a) * (this.size * SQRT3) / 2;
       const by = p.y + Math.sin(a) * (this.size * SQRT3) / 2;
-      const r = Math.min(16, Math.max(10, this.size * 0.36));
+      const r = Math.min(14, Math.max(9, this.size * 0.3));
+      ctx.globalAlpha = 0.5;
       ctx.beginPath();
       ctx.arc(bx, by, r, 0, Math.PI * 2);
       ctx.fillStyle = z.unlocked ? '#26301a' : '#1c1c1c';
@@ -426,6 +475,7 @@ export class Renderer {
       const label = z.unlocked ? `×${z.value === 0.5 ? '½' : z.value}` : '🔒';
       ctx.fillText(label, bx, by + 1);
     }
+    ctx.globalAlpha = 1;
     ctx.restore();
   }
 
@@ -504,7 +554,8 @@ export class Renderer {
     for (const b of this.banners) {
       const t = (this.now - b.t0) / 2200;
       const a = t < 0.15 ? t / 0.15 : t > 0.8 ? (1 - t) / 0.2 : 1;
-      const y = H * 0.18 - (1 - Math.min(1, t / 0.15)) * 20;
+      // just below the HUD panels, so banners never cover the missions
+      const y = Math.max(H * 0.18, this.insets.top + 34) - (1 - Math.min(1, t / 0.15)) * 20;
       ctx.globalAlpha = a;
       ctx.font = `800 ${Math.max(18, Math.min(34, W / 18))}px system-ui, sans-serif`;
       ctx.textAlign = 'center';
@@ -642,4 +693,62 @@ export function drawTileIcon(canvas: HTMLCanvasElement, tile: Tile | null): void
   if (!tile) return;
   const s = (Math.min(rect.width / SQRT3, rect.height / 2) * 0.92) * TILE_SCALE;
   paintTile(ctx, rect.width / 2, rect.height / 2, s, tile, null, null, dpr);
+}
+
+function drawCross(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, color: string): void {
+  ctx.save();
+  ctx.strokeStyle = color;
+  ctx.lineWidth = Math.max(2, r * 0.28);
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(x - r, y - r);
+  ctx.lineTo(x + r, y + r);
+  ctx.moveTo(x + r, y - r);
+  ctx.lineTo(x - r, y + r);
+  ctx.stroke();
+  ctx.restore();
+}
+
+/** Tray icon for a special tile. */
+export function drawSpecialIcon(canvas: HTMLCanvasElement, sp: Special): void {
+  const dpr = Math.min(window.devicePixelRatio || 1, 3);
+  const rect = canvas.getBoundingClientRect();
+  canvas.width = Math.round(rect.width * dpr);
+  canvas.height = Math.round(rect.height * dpr);
+  const ctx = canvas.getContext('2d')!;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, rect.width, rect.height);
+  const s = Math.min(rect.width / SQRT3, rect.height / 2) * 0.92 * TILE_SCALE;
+  const x = rect.width / 2;
+  const y = rect.height / 2;
+  if (sp.kind === 'joker') {
+    paintTile(ctx, x, y, s, [0, 1, 2, 3, 0, 2], null, null, dpr);
+    // a white star: "fits anything"
+    ctx.beginPath();
+    for (let i = 0; i < 10; i++) {
+      const a = -Math.PI / 2 + (i * Math.PI) / 5;
+      const rr = i % 2 ? s * 0.2 : s * 0.48;
+      ctx.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr);
+    }
+    ctx.closePath();
+    ctx.fillStyle = '#ffffff';
+    ctx.fill();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = '#0b0b0b';
+    ctx.stroke();
+  } else if (sp.kind === 'eraser') {
+    roundedHexPath(ctx, x, y, s);
+    ctx.fillStyle = '#2c2c2c';
+    ctx.fill();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = ERASE;
+    ctx.stroke();
+    drawCross(ctx, x, y, s * 0.35, ERASE);
+  } else if (sp.tile) {
+    paintTile(ctx, x, y, s, sp.tile, null, null, dpr);
+    roundedHexPath(ctx, x, y, s * 0.9);
+    ctx.lineWidth = Math.max(2, s * 0.09);
+    ctx.strokeStyle = GOLD;
+    ctx.stroke();
+  }
 }

@@ -1,4 +1,5 @@
 import { DIRS, hexDist, key, opposite, ring } from './hex';
+import { advanceQuest, makeQuest, type Quest, type SpecialKind } from './quests';
 import { makeRng, type Rng } from './rng';
 import { generateTile, NUM_COLORS, rotateTile, type Tile } from './tiles';
 
@@ -29,6 +30,15 @@ export const DISCARD_COST = 3;
 export const SLOT_COUNT = 3;
 /** Chance that a new tile is built to fit one of the hardest empty cells. */
 export const HELPER_CHANCE = 0.35;
+/** Chain bonus: flat points for each extra region closed by the same tile... */
+export const MULTI_BONUS = 5;
+/** ...and for each closing move in a row (streak), capped. */
+export const STREAK_BONUS = 2;
+export const STREAK_BONUS_MAX = 10;
+export const QUEST_COUNT = 3;
+export const SPECIAL_SLOTS = 3;
+/** Mission reward when the special tray is already full. */
+export const QUEST_FALLBACK_POINTS = 5;
 
 // ---- Types ------------------------------------------------------------------
 
@@ -43,6 +53,22 @@ export interface Cell {
   scored: boolean[];
   /** Turn on which the tile was placed, -1 when empty. */
   placedTurn: number;
+  /** Gold tile: counts double in its regions. */
+  gold: boolean;
+  /** Placed as a joker (drawn with a mark). */
+  joker: boolean;
+}
+
+export interface Special {
+  kind: SpecialKind;
+  /** The tile a gold special carries; jokers and erasers have none. */
+  tile: Tile | null;
+}
+
+export interface QuestDone {
+  quest: Quest;
+  reward: SpecialKind | null;
+  points: number;
 }
 
 export interface Zone {
@@ -69,7 +95,13 @@ export interface Region {
 
 export interface PlaceResult {
   regions: Region[];
+  /** Total points of the move, bonuses included. */
   points: number;
+  /** Chain points: extra regions closed by this tile, and the closing streak. */
+  bonus: number;
+  streak: number;
+  questsDone: QuestDone[];
+  erased: boolean;
   unlockedZone: number | null;
   boardFull: boolean;
 }
@@ -98,6 +130,11 @@ export class Game {
   maxRing = -1;
   finished = false;
   helperChance = HELPER_CHANCE;
+  streak = 0;
+  quests: Quest[] = [];
+  questsDone = 0;
+  private questId = 0;
+  specials: Special[] = [];
 
   constructor(seed: string) {
     this.seed = seed;
@@ -108,6 +145,11 @@ export class Game {
     centre.tile = generateTile(this.rng);
     centre.placedTurn = 0;
     for (let i = 0; i < SLOT_COUNT; i++) this.slots.push(generateTile(this.rng));
+    for (let i = 0; i < QUEST_COUNT; i++) this.quests.push(this.newQuest());
+  }
+
+  private newQuest(): Quest {
+    return makeQuest(this.rng, ++this.questId, this.quests.map((q) => q.kind));
   }
 
   /** Next tile for a slot: usually random, sometimes shaped to fit a tight hole. */
@@ -165,6 +207,8 @@ export class Game {
           tile: null,
           scored: [false, false, false, false, false, false],
           placedTurn: -1,
+          gold: false,
+          joker: false,
         });
         zone.cells.push(k);
       }
@@ -267,7 +311,54 @@ export class Game {
     if (!raw) return null;
     const tile = rotateTile(raw, rot);
     if (!this.canPlace(q, r, tile)) return null;
-    const cell = this.cellAt(q, r)!;
+    this.slots[slot] = this.nextTile();
+    return this.commit(this.cellAt(q, r)!, tile);
+  }
+
+  /** The tile a joker would become on (q, r): every edge copies its neighbour, free edges extend those colours. */
+  jokerTileFor(q: number, r: number): Tile | null {
+    const cell = this.cellAt(q, r);
+    if (!cell || cell.tile || !this.zones[cell.zone].unlocked) return null;
+    const t: (number | null)[] = DIRS.map((d, i) => this.cellAt(q + d.q, r + d.r)?.tile?.[opposite(i)] ?? null);
+    if (t.every((c) => c === null)) return null;
+    while (t.some((c) => c === null)) {
+      for (let i = 0; i < 6; i++) if (t[i] === null && t[(i + 5) % 6] !== null) t[i] = t[(i + 5) % 6];
+    }
+    return t as Tile;
+  }
+
+  /** A tile the eraser may remove: not part of any scored region, and not the last tile. */
+  canErase(q: number, r: number): boolean {
+    const c = this.cellAt(q, r);
+    return !!c?.tile && !c.scored.some(Boolean) && this.placedCount > 1 && !this.finished;
+  }
+
+  /** Use special `idx` on (q, r). Gold tiles use `rot` like normal tiles. */
+  useSpecial(idx: number, q: number, r: number, rot: number): PlaceResult | null {
+    const sp = this.specials[idx];
+    if (!sp || this.finished) return null;
+    const cell = this.cellAt(q, r);
+    if (!cell) return null;
+    if (sp.kind === 'eraser') {
+      if (!this.canErase(q, r)) return null;
+      this.specials.splice(idx, 1);
+      cell.tile = null;
+      cell.placedTurn = -1;
+      cell.gold = false;
+      cell.joker = false;
+      this.turn++;
+      return { regions: [], points: 0, bonus: 0, streak: this.streak, questsDone: [], erased: true, unlockedZone: null, boardFull: false };
+    }
+    const tile = sp.kind === 'joker' ? this.jokerTileFor(q, r) : rotateTile(sp.tile!, rot);
+    if (!tile || !this.canPlace(q, r, tile)) return null;
+    this.specials.splice(idx, 1);
+    cell.gold = sp.kind === 'gold';
+    cell.joker = sp.kind === 'joker';
+    return this.commit(cell, tile);
+  }
+
+  /** Put a tile on the board, score closed regions, apply multipliers, advance missions. */
+  private commit(cell: Cell, tile: Tile): PlaceResult {
     cell.tile = tile;
     cell.placedTurn = this.turn;
     this.turn++;
@@ -282,8 +373,32 @@ export class Game {
       if (this.isClosed(wedges)) regions.push(this.scoreRegion(wedges));
     }
 
-    const points = regions.reduce((s, g) => s + g.points, 0);
+    // Chains: several regions at once, and closing moves in a row.
+    const base = regions.reduce((sum, g) => sum + g.points, 0);
+    this.streak = regions.length ? this.streak + 1 : 0;
+    // Flat bonuses (not multipliers) so the late-game cascade of closures does not dominate the score.
+    const bonus = regions.length
+      ? MULTI_BONUS * (regions.length - 1) + Math.min(STREAK_BONUS_MAX, STREAK_BONUS * (this.streak - 1))
+      : 0;
+    const points = base + bonus;
     this.score += points;
+
+    // Missions
+    const questsDone: QuestDone[] = [];
+    this.quests = this.quests.map((q) => {
+      if (!advanceQuest(q, { regions, streak: this.streak })) return q;
+      this.questsDone++;
+      let reward: SpecialKind | null = q.reward;
+      let bonusPts = 0;
+      if (this.specials.length < SPECIAL_SLOTS) this.specials.push(this.makeSpecial(q.reward));
+      else {
+        reward = null;
+        bonusPts = QUEST_FALLBACK_POINTS;
+        this.score += bonusPts;
+      }
+      questsDone.push({ quest: q, reward, points: bonusPts });
+      return this.newQuest();
+    });
 
     let unlockedZone: number | null = null;
     const locked = this.nextLockedZone();
@@ -295,8 +410,20 @@ export class Game {
       }
     }
 
-    this.slots[slot] = this.nextTile();
-    return { regions, points, unlockedZone, boardFull: this.isBoardFull() };
+    return {
+      regions,
+      points,
+      bonus,
+      streak: this.streak,
+      questsDone,
+      erased: false,
+      unlockedZone,
+      boardFull: this.isBoardFull(),
+    };
+  }
+
+  private makeSpecial(kind: SpecialKind): Special {
+    return { kind, tile: kind === 'gold' ? generateTile(this.rng) : null };
   }
 
   /** Cost of throwing a tile away right now: free when no tile fits anywhere. */
@@ -366,7 +493,10 @@ export class Game {
 
   regionValue(wedges: WedgeRef[]): { cells: string[]; baseValue: number; big: boolean; points: number } {
     const cells = [...new Set(wedges.map(([k]) => k))];
-    const baseValue = cells.reduce((s, k) => s + this.zones[this.cells.get(k)!.zone].value, 0);
+    const baseValue = cells.reduce((s, k) => {
+      const c = this.cells.get(k)!;
+      return s + this.zones[c.zone].value * (c.gold ? 2 : 1);
+    }, 0);
     const big = cells.length >= BIG_REGION;
     return { cells, baseValue, big, points: Math.ceil(baseValue * (big ? BIG_MULTIPLIER : 1)) };
   }

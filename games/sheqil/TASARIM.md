@@ -1,4 +1,4 @@
-# Sheqil: tasarım dokümanı (v0.1)
+# Sheqil: tasarım dokümanı (v0.2)
 
 Tessel'in karo eşleştirme fikrinden esinlenen ama kodu sıfırdan yazılmış bir bulmaca oyunu.
 Tessel'den kod, görsel ya da isim alınmadı.
@@ -30,6 +30,30 @@ Tessel'den kod, görsel ya da isim alınmadı.
   - Hiçbir karo sığmıyorsa değiştirme ücretsiz ve yeni karonun sığması garanti.
 - **Sonuç:** Bu ayarlarla simüle edilen 150 oyunun tamamında tahta doldu (`npm run sim`).
 
+## Faz 2: zincir, görevler, özel karolar
+### Zincir
+- Tek karoyla birden fazla bölge kapatmak, her ek bölge için **+5** puan veriyor.
+- Art arda bölge kapatan her hamle seriyi bir artırıyor. Seri bonusu: seri başına **+2**, hamle başına en fazla +10. Bölge kapatmayan hamle seriyi sıfırlıyor.
+- Seri 2 ve üzerindeyken skorun altında "Seri N" görünüyor.
+- İlk denemede çarpan kullandım (×1.5, ×2 gibi). Simülasyonda bu, oyun sonundaki toplu kapanışlarda patladı: puanın yarısından fazlası bonustan geliyordu. Sabit bonusla bu oran %30 civarına indi.
+
+### Görevler
+- Ekranda her zaman 3 görev var: geniş ekranda sağ üstte, dik ekranda skorun altında.
+- Görev türleri:
+  - N+ karolu belirli renkte bölge kapat
+  - Tek hamlede 2–3 bölge kapat
+  - Art arda N hamlede bölge kapat
+  - Tek bölgeden N+ puan al
+  - N tane belirli renkte bölge kapat
+- Biten görevin yerine hemen yenisi geliyor. Ödül bir özel karo. Özel karo yuvası doluysa (3) ödül +5 puan oluyor.
+- Simülasyonda botlar oyun başına 11–14 görev bitiriyor.
+
+### Özel karolar
+Görev ödülü olarak geliyor ve normal karo gibi sürükleniyor.
+- **Joker:** Her boş yere sığıyor. Renkleri komşularına uyuyor; boş kenarlar komşu renkleri uzatıyor. Hayalet, karonun oraya oturunca alacağı renkleri gösteriyor.
+- **Silgi:** Henüz puan almamış bir karoyu kaldırıyor. Sürüklerken kaldırılabilecek karolar kırmızımsı görünüyor. Kötü bir yerleştirmeyi düzeltmek ya da sıkışan bir deliği açmak için kullanılıyor.
+- **Altın karo:** Normal bir karo, altın çerçeveli. Bulunduğu hücre bölge puanında 2 kat sayılıyor.
+
 ## His ve geri bildirim
 - Yerleştirmede karo zıplayarak oturuyor.
 - Bölge kapanınca beyaz parlama, parçacıklar ve yükselen puan yazısı çıkıyor. Büyük bölgeler ekranı hafifçe sallıyor.
@@ -45,14 +69,18 @@ Tessel'den kod, görsel ya da isim alınmadı.
 - **Uzun basma:** Uzun basmak metin seçimi, kopyalama ya da görsel tarama menüsü açmıyor.
 - **Dokunmatik:** Sürüklenen karo parmağın biraz üstünde duruyor, böylece parmak karoyu kapatmıyor.
 - **Görünüm:** Siyaha yakın sade bir arka plan, düz renkli karolar ve karolar arasında koyu boşluklar var. Köşeler yuvarlatılmış.
-  - Tam ızgara çizilmiyor. Sadece şeklin yanındaki boş hücreler koyu gri yer tutucu olarak görünüyor; kilitli halkadakiler daha koyu.
+  - Izgara ve boş hücreler çizilmiyor. Uygun yerler sadece bir karo sürüklenirken hayalet olarak beliriyor. Halka sınırları çok silik.
   - Karolar geniş ekranda sağdaki panelde, dik ekranda altta duruyor. Skor sol üstte küçük bir kutuda.
 - **Tohum:** Adres çubuğundaki `?seed=` değeri aynı karo sırasını veriyor. İleride günlük meydan okumada kullanılacak.
 
 ## Yol haritası
-1. **v0.1 (bu sürüm):** altıgen tahta, halkalar, sırayla açılma, puanlama, devam, değiştirme, geri bildirim efektleri.
-2. Görevler, zincirleme kapanış çarpanı, özel karolar (joker, bomba, tohum, kilit).
-3. Tahta özellikleri (×2 hücreler, engeller, farklı tahta şekilleri), roguelite seviye yapısı, günlük meydan okuma, kapanan bölgelerin küçük manzaralara dönüşmesi.
+1. **v0.1:** altıgen tahta, halkalar, sırayla açılma, puanlama, devam, değiştirme, geri bildirim efektleri.
+2. **v0.2 (bu sürüm):** zincir bonusları, görevler, özel karolar (joker, silgi, altın).
+3. **Sırada:**
+   - Diğer karo düzenleri: kare, üçgen, belki baklava. Oyun mantığı kenar ve komşu üzerinden çalıştığı için genelleştirilebilir.
+   - Tahta özellikleri (×2 hücreler, engeller, farklı tahta şekilleri) ve roguelite seviye yapısı.
+   - Günlük meydan okuma ve kapanan bölgelerin küçük manzaralara dönüşmesi.
 
 ## Ayarlanabilir değerler
-`src/game.ts` dosyasının başında: `BASE_ZONES`, `CONTINUE_VALUE`, `UNLOCK_THRESHOLD`, `BIG_REGION`, `DISCARD_COST`, `HELPER_CHANCE`.
+- `src/game.ts` dosyasının başında: `BASE_ZONES`, `CONTINUE_VALUE`, `UNLOCK_THRESHOLD`, `BIG_REGION`, `DISCARD_COST`, `HELPER_CHANCE`, `MULTI_BONUS`, `STREAK_BONUS`, `STREAK_BONUS_MAX`, `QUEST_FALLBACK_POINTS`.
+- Görev hedefleri `src/quests.ts` dosyasında.

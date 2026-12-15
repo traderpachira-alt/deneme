@@ -1,7 +1,8 @@
 import { sfx } from './audio';
-import { BIG_MULTIPLIER, BIG_REGION, CONTINUE_VALUE, DISCARD_COST, Game, UNLOCK_THRESHOLD } from './game';
+import { BIG_MULTIPLIER, BIG_REGION, CONTINUE_VALUE, DISCARD_COST, Game, MULTI_BONUS, STREAK_BONUS, UNLOCK_THRESHOLD, type PlaceResult } from './game';
+import { SPECIAL_INFO } from './quests';
 import { key } from './hex';
-import { drawTileIcon, Renderer, type Ghost } from './render';
+import { drawSpecialIcon, drawTileIcon, Renderer, type Ghost } from './render';
 import { randomSeed } from './rng';
 import { COLORS, rotateTile, type Tile } from './tiles';
 
@@ -16,6 +17,9 @@ const slotEls = [...document.querySelectorAll<HTMLButtonElement>('.slot')];
 const modal = $('#modal');
 const modalBody = $('#modal-body');
 const modalButtons = $('#modal-buttons');
+const questsEl = $('#quests');
+const specialsEl = $('#specials');
+const streakEl = $('#streak');
 
 const renderer = new Renderer(canvas);
 const BEST_KEY = 'sheqil.best';
@@ -24,9 +28,12 @@ let game: Game;
 let selected = 0;
 let rotations = [0, 0, 0];
 
-/** A tile being dragged from a slot. It becomes a real drag once the pointer has moved a little. */
+/** Where a dragged tile comes from: one of the 3 tile slots or the special-tile tray. */
+type Source = { kind: 'slot'; i: number } | { kind: 'special'; i: number };
+
+/** A tile being dragged. It becomes a real drag once the pointer has moved a little. */
 interface Drag {
-  slot: number;
+  src: Source;
   pointerId: number;
   x0: number;
   y0: number;
@@ -59,7 +66,10 @@ function newGame(seed = randomSeed()): void {
   rotations = [0, 0, 0];
   cancelDrag();
   shownScore = 0;
+  shownQuestIds = '';
   renderer.resize(game);
+  refreshQuests();
+  updateInsets();
   renderer.resetCamera(game);
   refresh();
 }
@@ -75,7 +85,41 @@ function refresh(): void {
   const front = game.frontier();
   slotFits = game.slots.map((t) => !!t && front.some((c) => game.validRotations(c.q, c.r, t).length > 0));
   refreshSlots();
+  refreshSpecials();
+  refreshQuests();
   refreshHud();
+}
+
+function refreshSpecials(): void {
+  specialsEl.innerHTML = '';
+  game.specials.forEach((sp, i) => {
+    const b = document.createElement('button');
+    b.className = 'special';
+    b.title = `${SPECIAL_INFO[sp.kind].name}: ${SPECIAL_INFO[sp.kind].desc}`;
+    b.innerHTML = `<canvas></canvas><span>${SPECIAL_INFO[sp.kind].name}</span>`;
+    b.addEventListener('pointerdown', (e) => beginPress(e, b, { kind: 'special', i }));
+    specialsEl.append(b);
+    drawSpecialIcon(b.querySelector('canvas')!, sp);
+  });
+  specialsEl.hidden = !game.specials.length;
+}
+
+let shownQuestIds = '';
+function refreshQuests(): void {
+  const ids = game.quests.map((q) => q.id).join(',');
+  const fresh = new Set(shownQuestIds ? game.quests.filter((q) => !shownQuestIds.split(',').includes(String(q.id))).map((q) => q.id) : []);
+  shownQuestIds = ids;
+  questsEl.innerHTML = game.quests
+    .map((q) => {
+      const pct = Math.round((q.progress / q.target) * 100);
+      const count = q.target > 1 ? `<em>${q.progress}/${q.target}</em>` : '';
+      return `<div class="quest${fresh.has(q.id) ? ' fresh' : ''}">
+        <div class="q-text">${q.text}${count}</div>
+        <div class="q-bar"><i style="width:${pct}%"></i></div>
+        <div class="q-reward">Ödül: ${SPECIAL_INFO[q.reward].name}</div>
+      </div>`;
+    })
+    .join('');
 }
 
 function refreshSlots(): void {
@@ -95,6 +139,8 @@ function refreshHud(): void {
   }
   shownScore = game.score;
   scoreEl.textContent = String(game.score);
+  streakEl.hidden = game.streak < 2;
+  streakEl.textContent = `Seri ${game.streak}`;
   bestEl.textContent = String(Math.max(best(), 0));
 
   const stuck = !game.finished && !game.isBoardFull() && !slotFits.some(Boolean);
@@ -114,11 +160,32 @@ function refreshHud(): void {
   }
 }
 
-/** Every spot where slot `slot` fits, each turned to the fitting rotation closest to the current one. */
-function computeGhosts(slot: number): Ghost[] {
-  const raw = game.slots[slot];
-  if (!raw || game.finished) return [];
-  const cur = rotations[slot];
+/** Every spot where the dragged tile fits; normal tiles are turned to the fitting rotation closest to the current one. */
+function computeGhosts(src: Source): Ghost[] {
+  if (game.finished) return [];
+  if (src.kind === 'special') {
+    const sp = game.specials[src.i];
+    if (!sp) return [];
+    if (sp.kind === 'eraser') {
+      return [...game.cells.values()]
+        .filter((c) => game.canErase(c.q, c.r))
+        .map((c) => ({ q: c.q, r: c.r, k: c.k, rot: 0, tile: c.tile!, erase: true }));
+    }
+    if (sp.kind === 'joker') {
+      const out: Ghost[] = [];
+      for (const c of game.frontier()) {
+        const t = game.jokerTileFor(c.q, c.r);
+        if (t && game.canPlace(c.q, c.r, t)) out.push({ q: c.q, r: c.r, k: c.k, rot: 0, tile: t });
+      }
+      return out;
+    }
+    return ghostsFor(sp.tile!, 0).map((g) => ({ ...g, gold: true }));
+  }
+  const raw = game.slots[src.i];
+  return raw ? ghostsFor(raw, rotations[src.i]) : [];
+}
+
+function ghostsFor(raw: Tile, cur: number): Ghost[] {
   const out: Ghost[] = [];
   for (const c of game.frontier()) {
     const rots = game.validRotations(c.q, c.r, raw);
@@ -152,7 +219,7 @@ function rotate(dir: number): void {
     el.style.transform = '';
   });
   if (drag?.started) {
-    drag.ghosts = computeGhosts(drag.slot);
+    drag.ghosts = computeGhosts(drag.src);
     updateDrag();
   }
 }
@@ -161,18 +228,51 @@ function place(slot: number, q: number, r: number, rot: number): void {
   const res = game.place(slot, q, r, rot);
   if (!res) return;
   rotations[slot] = 0;
+  afterMove(res, q, r);
+}
+
+function useSpecial(i: number, q: number, r: number, rot: number): void {
+  const before = game.cellAt(q, r)?.tile;
+  const res = game.useSpecial(i, q, r, rot);
+  if (!res) return;
+  if (res.erased && before) {
+    renderer.erased(q, r, before);
+    sfx.invalid();
+    renderer.frameShape(game);
+    refresh();
+    return;
+  }
+  afterMove(res, q, r);
+}
+
+/** Feedback after a tile landed: effects, chain bonus, missions, unlocks. */
+function afterMove(res: PlaceResult, q: number, r: number): void {
   renderer.tilePlaced(key(q, r));
   sfx.place();
   res.regions.forEach((reg, i) => {
     renderer.regionClosed(game, reg, i);
     sfx.region(reg.color, reg.cells.length, i);
   });
+  if (res.bonus > 0) {
+    const parts = [];
+    if (res.regions.length > 1) parts.push(`${res.regions.length} bölge birden`);
+    if (res.streak > 1) parts.push(`seri ${res.streak}`);
+    renderer.chainPopup(q, r, `+${res.bonus}`, parts.join(' · '), res.regions.length * 140 + 150);
+  }
+  let delay = 250;
+  for (const d of res.questsDone) {
+    setTimeout(() => {
+      renderer.banner(d.reward ? `Görev tamam: ${SPECIAL_INFO[d.reward].name} kazandın` : `Görev tamam: +${d.points}`);
+      sfx.unlock();
+    }, delay);
+    delay += 1200;
+  }
   if (res.unlockedZone !== null) {
     const z = game.zones[res.unlockedZone];
     setTimeout(() => {
       renderer.banner(`${z.name} açıldı: ×${fmt(z.value)}`);
       sfx.unlock();
-    }, 250);
+    }, delay);
   }
   if (game.score > best()) localStorage.setItem(BEST_KEY, String(game.score));
   renderer.frameShape(game);
@@ -232,6 +332,10 @@ function showHelp(): void {
        <li>Halkalar sırayla açılır: içteki bölge %${Math.round(UNLOCK_THRESHOLD * 100)} dolunca bir dıştaki açılır.</li>
        <li>Tahta dolunca istersen <b>devam et</b>: yeni bir dış halka gelir ama değeri ×½.</li>
        <li>"Değiştir" seçili karoyu atar (−${DISCARD_COST}). Hiçbir karo sığmıyorsa ücretsizdir.</li>
+       <li><b>Zincir:</b> tek karoyla birden fazla bölge kapatırsan her ek bölge +${MULTI_BONUS}. Art arda bölge kapatan her hamle seriyi büyütür: seri başına +${STREAK_BONUS}.</li>
+       <li><b>Görevler:</b> ekranda hep 3 görev var. Biten görev özel bir karo verir:
+         ${Object.values(SPECIAL_INFO).map((x) => `<b>${x.name}</b> (${x.desc.toLowerCase()})`).join(', ')}.
+         Özel karoları normal karo gibi sürükle.</li>
      </ul>
      <div class="swatches">${swatches}</div>
      <label class="muted"><input type="checkbox" id="opt-patterns" ${renderer.patternsOn ? 'checked' : ''}/> Renk körü desenleri (dalga, ağaç, çizgi, nokta)</label>
@@ -290,13 +394,20 @@ function finish(): void {
 
 // ---- input ------------------------------------------------------------------
 
-// Drag a tile from its slot onto the board. A short tap on a slot selects it, or turns it if already selected.
+// Drag a tile from its slot (or the special tray) onto the board.
+// A short tap on a slot selects it, or turns it if it is already selected.
+function srcEl(src: Source): HTMLElement | undefined {
+  return src.kind === 'slot' ? slotEls[src.i] : (specialsEl.children[src.i] as HTMLElement | undefined);
+}
+
 function startDrag(d: Drag): void {
   d.started = true;
-  selected = d.slot;
-  refreshSlots();
-  slotEls[d.slot].classList.add('lifted');
-  d.ghosts = computeGhosts(d.slot);
+  if (d.src.kind === 'slot') {
+    selected = d.src.i;
+    refreshSlots();
+  }
+  srcEl(d.src)?.classList.add('lifted');
+  d.ghosts = computeGhosts(d.src);
   dragEl.hidden = false;
   updateDrag();
 }
@@ -307,10 +418,11 @@ function updateDrag(): void {
   const lift = drag.touch ? renderer.size * 1.4 : 0;
   const cx = drag.x;
   const cy = drag.y - lift;
-  // floating copy at the board's current zoom (drawTileIcon fills 92% of the box)
+  // floating copy at the board's current zoom (the icon fills 92% of the box)
   dragCanvas.style.width = `${(Math.sqrt(3) * renderer.size) / 0.92}px`;
   dragCanvas.style.height = `${(2 * renderer.size) / 0.92}px`;
-  drawTileIcon(dragCanvas, currentTile());
+  if (drag.src.kind === 'slot') drawTileIcon(dragCanvas, currentTile());
+  else drawSpecialIcon(dragCanvas, game.specials[drag.src.i]);
   dragEl.style.transform = `translate(${cx}px, ${cy}px) translate(-50%, -50%)`;
   const t = renderer.snapTarget(drag.ghosts, cx, cy);
   if (t?.k !== drag.target?.k && t) sfx.rotate();
@@ -323,26 +435,33 @@ function endDrag(drop: boolean): void {
   cancelDrag();
   if (!d) return;
   if (!d.started) {
-    if (drop) select(d.slot);
+    if (!drop) return;
+    if (d.src.kind === 'slot') select(d.src.i);
+    else {
+      const sp = game.specials[d.src.i];
+      if (sp) renderer.banner(`${SPECIAL_INFO[sp.kind].name}: sürükleyip bırak`);
+    }
     return;
   }
-  if (drop && d.target) place(d.slot, d.target.q, d.target.r, d.target.rot);
+  if (!drop || !d.target) return;
+  if (d.src.kind === 'slot') place(d.src.i, d.target.q, d.target.r, d.target.rot);
+  else useSpecial(d.src.i, d.target.q, d.target.r, d.target.rot);
 }
 
 function cancelDrag(): void {
   drag = null;
   dragEl.hidden = true;
-  slotEls.forEach((el) => el.classList.remove('lifted'));
+  document.querySelectorAll('.lifted').forEach((el) => el.classList.remove('lifted'));
 }
 
-slotEls.forEach((el, i) =>
-  el.addEventListener('pointerdown', (e) => {
-    if (busy || game.finished || drag || e.button > 0) return;
-    e.preventDefault();
-    el.setPointerCapture(e.pointerId);
-    drag = { slot: i, pointerId: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, touch: e.pointerType !== 'mouse', started: false, ghosts: [], target: null };
-  }),
-);
+function beginPress(e: PointerEvent, el: HTMLElement, src: Source): void {
+  if (busy || game.finished || drag || e.button > 0) return;
+  e.preventDefault();
+  el.setPointerCapture(e.pointerId);
+  drag = { src, pointerId: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, touch: e.pointerType !== 'mouse', started: false, ghosts: [], target: null };
+}
+
+slotEls.forEach((el, i) => el.addEventListener('pointerdown', (e) => beginPress(e, el, { kind: 'slot', i })));
 window.addEventListener('pointermove', (e) => {
   if (!drag || e.pointerId !== drag.pointerId) return;
   drag.x = e.clientX;
@@ -409,11 +528,27 @@ window.addEventListener('keydown', (e) => {
   e.preventDefault();
 });
 
-// The board re-lays itself out every frame if needed; slot icons follow size changes here.
-const relayout = () => refreshSlots();
+/** Tell the camera which parts of the board area are covered by the HUD and the missions panel. */
+function updateInsets(): void {
+  const st = canvas.getBoundingClientRect();
+  const q = questsEl.getBoundingClientRect();
+  const h = document.querySelector('.hud')!.getBoundingClientRect();
+  const portrait = st.height > st.width;
+  renderer.insets = portrait
+    ? { top: Math.max(q.bottom, h.bottom) - st.top + 8, right: 0, bottom: 28, left: 0 }
+    : { top: 0, right: st.right - q.left + 8, bottom: 28, left: h.right - st.left + 8 };
+  renderer.frameShape(game);
+}
+
+// The board re-lays itself out every frame if needed; slot icons and insets follow size changes here.
+const relayout = () => {
+  refreshSlots();
+  updateInsets();
+};
 window.addEventListener('resize', relayout);
 window.visualViewport?.addEventListener('resize', relayout);
 new ResizeObserver(relayout).observe(document.querySelector('.tray')!);
+new ResizeObserver(relayout).observe(questsEl);
 
 // ---- go -----------------------------------------------------------------------
 
@@ -428,4 +563,4 @@ function frame(): void {
 requestAnimationFrame(frame);
 
 // For automated tests and the console.
-(window as unknown as { sheqil: unknown }).sheqil = { get game() { return game; }, place: (slot: number, q: number, r: number, rot: number) => place(slot, q, r, rot), screen: (q: number, r: number) => { const b = canvas.getBoundingClientRect(); const p = renderer.center(q, r); return { x: b.left + p.x, y: b.top + p.y, size: renderer.size }; } };
+(window as unknown as { sheqil: unknown }).sheqil = { get game() { return game; }, place: (slot: number, q: number, r: number, rot: number) => place(slot, q, r, rot), special: (i: number, q: number, r: number, rot: number) => useSpecial(i, q, r, rot), screen: (q: number, r: number) => { const b = canvas.getBoundingClientRect(); const p = renderer.center(q, r); return { x: b.left + p.x, y: b.top + p.y, size: renderer.size }; } };

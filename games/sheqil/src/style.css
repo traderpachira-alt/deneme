@@ -180,3 +180,74 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
   .slot { width: 82px; height: 82px; }
   #btn-discard { flex-direction: column; height: auto; padding: 8px 10px; gap: 2px; font-size: 13px; border-radius: 16px; }
 }
+
+/* ---- Phase 2: streak, missions, special tiles ---- */
+.streak {
+  font-size: 13px;
+  font-weight: 600;
+  color: #0f1a00;
+  background: var(--accent);
+  border-radius: 10px;
+  padding: 3px 10px;
+  animation: pop 0.35s ease-out;
+}
+.streak[hidden] { display: none; }
+
+#quests {
+  position: absolute;
+  top: max(14px, env(safe-area-inset-top));
+  right: 14px;
+  width: 230px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  pointer-events: none;
+}
+.quest {
+  background: rgba(26, 26, 26, 0.88);
+  border-radius: 12px;
+  padding: 8px 10px;
+  font-size: 13px;
+  line-height: 1.3;
+}
+.quest.fresh { animation: questIn 0.5s ease-out; }
+@keyframes questIn { from { transform: translateX(20px); opacity: 0; } }
+.q-text em { font-style: normal; color: var(--muted); margin-left: 6px; }
+.q-bar { height: 4px; border-radius: 2px; background: #2e2e2e; margin: 6px 0 4px; overflow: hidden; }
+.q-bar i { display: block; height: 100%; background: var(--accent); transition: width 0.3s; }
+.q-reward { font-size: 11px; color: var(--muted); }
+
+.specials { display: flex; gap: 8px; }
+.specials[hidden] { display: none; }
+.special {
+  width: 64px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  border-radius: 12px;
+  background: #222;
+  touch-action: none;
+  animation: questIn 0.4s ease-out;
+}
+.special canvas { width: 52px; height: 52px; display: block; }
+.special span { font-size: 10px; color: var(--muted); white-space: nowrap; }
+.special.lifted canvas { opacity: 0.15; }
+
+@media (max-aspect-ratio: 1/1) {
+  #quests {
+    top: calc(max(14px, env(safe-area-inset-top)) + 52px);
+    left: 14px;
+    right: 14px;
+    width: auto;
+    flex-direction: row;
+  }
+  .quest { flex: 1; font-size: 11px; padding: 6px 8px; }
+  .q-reward { display: none; }
+  .tray { flex-wrap: wrap; }
+  .specials { width: 100%; justify-content: center; }
+  .special { flex-direction: row; width: auto; padding: 4px 10px 4px 4px; gap: 6px; }
+  .special canvas { width: 36px; height: 36px; }
+  .special span { font-size: 12px; }
+}

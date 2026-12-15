@@ -36,6 +36,8 @@ function cloneGame(g: Game): Game {
   c.cells = new Map([...g.cells].map(([k, v]) => [k, { ...v, scored: [...v.scored], tile: v.tile ? [...v.tile] : null }]));
   c.zones = g.zones.map((z) => ({ ...z, cells: [...z.cells] }));
   c.slots = [...g.slots];
+  c.quests = g.quests.map((q) => ({ ...q }));
+  c.specials = [...g.specials];
   // Clones share the RNG closure; harmless here because we only read the score.
   return c;
 }
@@ -45,6 +47,8 @@ function play(bot: Bot, seed: string) {
   const g = new Game(seed);
   if (HELP !== undefined) g.helperChance = HELP;
   let stuckTurns = 0;
+  let bonus = 0;
+  let questPts = 0;
   let guard = 0;
   while (!g.isBoardFull() && guard++ < 2000) {
     const moves = g.legalMoves();
@@ -55,9 +59,13 @@ function play(bot: Bot, seed: string) {
       continue;
     }
     const m = bot(g, moves);
-    g.place(m.slot, m.q, m.r, m.rot);
+    const res = g.place(m.slot, m.q, m.r, m.rot);
+    if (res) {
+      bonus += res.bonus;
+      for (const d of res.questsDone) questPts += d.points;
+    }
   }
-  return { score: g.score, stuck: stuckTurns, turns: g.turn, discards: g.discards, full: g.isBoardFull(), regions: g.regionsClosed, best: g.bestRegion };
+  return { bonus, questPts, quests: g.questsDone, score: g.score, stuck: stuckTurns, turns: g.turn, discards: g.discards, full: g.isBoardFull(), regions: g.regionsClosed, best: g.bestRegion };
 }
 
 const N = Number(process.argv[2] ?? 200);
@@ -69,6 +77,6 @@ for (const [name, bot] of [
   const avg = (f: (r: (typeof rs)[0]) => number) => (rs.reduce((s, r) => s + f(r), 0) / rs.length).toFixed(1);
   console.log(
     `${name.padEnd(7)} score ${avg((r) => r.score)}  turns ${avg((r) => r.turns)}  discards ${avg((r) => r.discards)}  ` +
-      `full ${((rs.filter((r) => r.full).length / N) * 100).toFixed(0)}%  regions ${avg((r) => r.regions)}  freeSwaps ${avg((r) => r.stuck)}  bestRegion ${avg((r) => r.best)}`,
+      `full ${((rs.filter((r) => r.full).length / N) * 100).toFixed(0)}%  regions ${avg((r) => r.regions)}  freeSwaps ${avg((r) => r.stuck)}  quests ${avg((r) => r.quests)}  chainBonus ${avg((r) => r.bonus)}  questPts ${avg((r) => r.questPts)}  bestRegion ${avg((r) => r.best)}`,
   );
 }
