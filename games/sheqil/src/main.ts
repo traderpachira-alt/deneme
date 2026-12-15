@@ -1,7 +1,7 @@
 import { sfx } from './audio';
 import { BIG_MULTIPLIER, BIG_REGION, CONTINUE_VALUE, DISCARD_COST, Game, UNLOCK_THRESHOLD } from './game';
-import { key, type Hex } from './hex';
-import { drawTileIcon, Renderer, type Preview } from './render';
+import { key } from './hex';
+import { drawTileIcon, Renderer, type Ghost } from './render';
 import { randomSeed } from './rng';
 import { COLORS, rotateTile, type Tile } from './tiles';
 
@@ -23,8 +23,23 @@ const BEST_KEY = 'sheqil.best';
 let game: Game;
 let selected = 0;
 let rotations = [0, 0, 0];
-let hover: Hex | null = null;
-let hints = new Set<string>();
+
+/** A tile being dragged from a slot. It becomes a real drag once the pointer has moved a little. */
+interface Drag {
+  slot: number;
+  pointerId: number;
+  x0: number;
+  y0: number;
+  x: number;
+  y: number;
+  touch: boolean;
+  started: boolean;
+  ghosts: Ghost[];
+  target: Ghost | null;
+}
+let drag: Drag | null = null;
+const dragEl = $('#drag');
+const dragCanvas = dragEl.querySelector('canvas')!;
 let slotFits = [true, true, true];
 let shownScore = 0;
 let busy = false; // a modal is open
@@ -42,7 +57,7 @@ function newGame(seed = randomSeed()): void {
   history.replaceState(null, '', url);
   selected = 0;
   rotations = [0, 0, 0];
-  hover = null;
+  cancelDrag();
   shownScore = 0;
   renderer.resize(game);
   refresh();
@@ -56,11 +71,7 @@ function currentTile(): Tile | null {
 // ---- view state -----------------------------------------------------------
 
 function refresh(): void {
-  // hint dots: cells where the selected tile fits in some rotation
-  hints = new Set();
   const front = game.frontier();
-  const tile = game.slots[selected];
-  if (tile) for (const c of front) if (game.validRotations(c.q, c.r, tile).length) hints.add(c.k);
   slotFits = game.slots.map((t) => !!t && front.some((c) => game.validRotations(c.q, c.r, t).length > 0));
   refreshSlots();
   refreshHud();
@@ -102,13 +113,19 @@ function refreshHud(): void {
   }
 }
 
-function preview(): Preview | null {
-  if (!hover || busy || game.finished) return null;
-  const cell = game.cellAt(hover.q, hover.r);
-  if (!cell || cell.tile || !game.zones[cell.zone].unlocked) return null;
-  const tile = currentTile();
-  if (!tile) return null;
-  return { q: hover.q, r: hover.r, tile, valid: game.canPlace(hover.q, hover.r, tile) };
+/** Every spot where slot `slot` fits, each turned to the fitting rotation closest to the current one. */
+function computeGhosts(slot: number): Ghost[] {
+  const raw = game.slots[slot];
+  if (!raw || game.finished) return [];
+  const cur = rotations[slot];
+  const out: Ghost[] = [];
+  for (const c of game.frontier()) {
+    const rots = game.validRotations(c.q, c.r, raw);
+    if (!rots.length) continue;
+    const rot = rots.includes(cur) ? cur : rots.reduce((a, b) => ((a - cur + 6) % 6 <= (b - cur + 6) % 6 ? a : b));
+    out.push({ q: c.q, r: c.r, k: c.k, rot, tile: rotateTile(raw, rot) });
+  }
+  return out;
 }
 
 // ---- actions ----------------------------------------------------------------
@@ -133,42 +150,17 @@ function rotate(dir: number): void {
     el.style.transition = '';
     el.style.transform = '';
   });
+  if (drag?.started) {
+    drag.ghosts = computeGhosts(drag.slot);
+    updateDrag();
+  }
 }
 
-/** Click/tap on a board cell. Returns true if a tile was placed. */
-function tryPlace(h: Hex, confirmOnly: boolean): boolean {
-  if (busy || game.finished) return false;
-  const cell = game.cellAt(h.q, h.r);
-  const tile = currentTile();
-  if (!cell || cell.tile || !tile) return false;
-  if (!game.zones[cell.zone].unlocked) {
-    renderer.invalid(cell.k);
-    sfx.invalid();
-    return false;
-  }
-  if (game.canPlace(h.q, h.r, tile) && !confirmOnly) {
-    place(h);
-    return true;
-  }
-  const rots = game.validRotations(h.q, h.r, game.slots[selected]!);
-  if (game.canPlace(h.q, h.r, tile)) return false;
-  if (rots.length) {
-    // turn the tile to the next rotation that fits here; next click places it
-    const cur = rotations[selected];
-    const next = rots.find((r) => r > cur) ?? rots[0];
-    rotate((next - cur + 6) % 6 || 6);
-  } else {
-    renderer.invalid(cell.k);
-    sfx.invalid();
-  }
-  return false;
-}
-
-function place(h: Hex): void {
-  const res = game.place(selected, h.q, h.r, rotations[selected]);
+function place(slot: number, q: number, r: number, rot: number): void {
+  const res = game.place(slot, q, r, rot);
   if (!res) return;
-  rotations[selected] = 0;
-  renderer.tilePlaced(key(h.q, h.r));
+  rotations[slot] = 0;
+  renderer.tilePlaced(key(q, r));
   sfx.place();
   res.regions.forEach((reg, i) => {
     renderer.regionClosed(game, reg, i);
@@ -182,7 +174,6 @@ function place(h: Hex): void {
     }, 250);
   }
   if (game.score > best()) localStorage.setItem(BEST_KEY, String(game.score));
-  hover = null;
   refresh();
   if (res.boardFull) setTimeout(boardFull, 1100);
 }
@@ -233,7 +224,7 @@ function showHelp(): void {
   showModal(
     `<h2>Sheqil nasıl oynanır?</h2>
      <ul>
-       <li>Alttaki 3 karodan birini seç, tahtada bir hücreye koy. Değen kenarların renkleri <b>aynı olmalı</b>.</li>
+       <li>Alttaki 3 karodan birini <b>sürükle</b>, tahtaya bırak. Tuttuğun karonun sığdığı yerler soluk hayalet olarak görünür. Değen kenarların renkleri <b>aynı olmalı</b>.</li>
        <li>Aynı renkteki parçalar birleşip bölge oluşturur. Bölgenin hiç açık kenarı kalmayınca <b>kapanır</b> ve puan verir.</li>
        <li>Her karo bulunduğu halkanın değerini taşır: <b>merkez ×3</b>, <b>orta ×2</b>, <b>dış ×1</b>. ${BIG_REGION}+ karolu bölgeler <b>×${BIG_MULTIPLIER}</b> puan.</li>
        <li>Halkalar sırayla açılır: içteki bölge %${Math.round(UNLOCK_THRESHOLD * 100)} dolunca bir dıştaki açılır.</li>
@@ -241,8 +232,8 @@ function showHelp(): void {
        <li>"Değiştir" seçili karoyu atar (−${DISCARD_COST}). Hiçbir karo sığmıyorsa ücretsizdir.</li>
      </ul>
      <div class="swatches">${swatches}</div>
-     <p class="muted">Döndürmek için: seçili karoya tekrar tıkla, R tuşu, sağ tık ya da fare tekerleği. 1/2/3 karo seçer.
-     Dokunmatikte: hücreye dokun (sığarsa karo kendini çevirir), onaylamak için tekrar dokun.</p>`,
+     <p class="muted">Döndürmek için karoya dokun/tıkla (sürüklerken R tuşu ya da fare tekerleği de olur).
+     Hayaletler o yere sığan yönde görünür: bıraktığında karo o yönde oturur.</p>`,
     [{ label: 'Oyna', primary: true, action: () => {} }],
   );
 }
@@ -292,35 +283,83 @@ function finish(): void {
 
 // ---- input ------------------------------------------------------------------
 
-canvas.addEventListener('pointermove', (e) => {
-  if (e.pointerType === 'mouse') hover = renderer.hexAt(e.clientX, e.clientY);
-});
-canvas.addEventListener('pointerleave', (e) => {
-  if (e.pointerType === 'mouse') hover = null;
-});
-canvas.addEventListener('pointerdown', (e) => {
-  const h = renderer.hexAt(e.clientX, e.clientY);
-  if (e.pointerType === 'mouse') {
-    if (e.button === 2) rotate(1);
-    else if (e.button === 0) tryPlace(h, false);
+// Drag a tile from its slot onto the board. A short tap on a slot selects it, or turns it if already selected.
+function startDrag(d: Drag): void {
+  d.started = true;
+  selected = d.slot;
+  refreshSlots();
+  slotEls[d.slot].classList.add('lifted');
+  d.ghosts = computeGhosts(d.slot);
+  // floating copy at board scale (drawTileIcon fills 92% of the box)
+  dragCanvas.style.width = `${(Math.sqrt(3) * renderer.size) / 0.92}px`;
+  dragCanvas.style.height = `${(2 * renderer.size) / 0.92}px`;
+  dragEl.hidden = false;
+  updateDrag();
+}
+
+function updateDrag(): void {
+  if (!drag?.started) return;
+  // on touch the tile floats above the finger so it stays visible
+  const lift = drag.touch ? renderer.size * 1.4 : 0;
+  const cx = drag.x;
+  const cy = drag.y - lift;
+  drawTileIcon(dragCanvas, currentTile());
+  dragEl.style.transform = `translate(${cx}px, ${cy}px) translate(-50%, -50%)`;
+  const t = renderer.snapTarget(drag.ghosts, cx, cy);
+  if (t?.k !== drag.target?.k && t) sfx.rotate();
+  drag.target = t;
+  dragEl.classList.toggle('snapped', !!t);
+}
+
+function endDrag(drop: boolean): void {
+  const d = drag;
+  cancelDrag();
+  if (!d) return;
+  if (!d.started) {
+    if (drop) select(d.slot);
     return;
   }
-  // touch / pen: first tap previews (and turns the tile to fit), second tap on the same cell places
-  const same = hover && hover.q === h.q && hover.r === h.r;
-  hover = h;
-  tryPlace(h, !same);
+  if (drop && d.target) place(d.slot, d.target.q, d.target.r, d.target.rot);
+}
+
+function cancelDrag(): void {
+  drag = null;
+  dragEl.hidden = true;
+  slotEls.forEach((el) => el.classList.remove('lifted'));
+}
+
+slotEls.forEach((el, i) =>
+  el.addEventListener('pointerdown', (e) => {
+    if (busy || game.finished || drag || e.button > 0) return;
+    e.preventDefault();
+    el.setPointerCapture(e.pointerId);
+    drag = { slot: i, pointerId: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, touch: e.pointerType !== 'mouse', started: false, ghosts: [], target: null };
+  }),
+);
+window.addEventListener('pointermove', (e) => {
+  if (!drag || e.pointerId !== drag.pointerId) return;
+  drag.x = e.clientX;
+  drag.y = e.clientY;
+  if (!drag.started && Math.hypot(drag.x - drag.x0, drag.y - drag.y0) > 6) startDrag(drag);
+  else updateDrag();
+});
+window.addEventListener('pointerup', (e) => {
+  if (drag && e.pointerId === drag.pointerId) endDrag(true);
+});
+window.addEventListener('pointercancel', (e) => {
+  if (drag && e.pointerId === drag.pointerId) endDrag(false);
 });
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
-canvas.addEventListener(
+window.addEventListener(
   'wheel',
   (e) => {
+    if (busy || (!drag?.started && e.target !== canvas)) return;
     e.preventDefault();
     rotate(e.deltaY > 0 ? 1 : -1);
   },
   { passive: false },
 );
 
-slotEls.forEach((el, i) => el.addEventListener('click', () => !busy && select(i)));
 $('#btn-rotate').addEventListener('click', () => !busy && rotate(1));
 $('#btn-discard').addEventListener('click', discard);
 $('#btn-help').addEventListener('click', showHelp);
@@ -353,6 +392,7 @@ window.addEventListener('keydown', (e) => {
   if (e.key >= '1' && e.key <= '3') select(Number(e.key) - 1);
   else if (e.key === 'r' || e.key === 'R' || e.key === ' ' || e.key === 'e' || e.key === 'E') rotate(1);
   else if (e.key === 'q' || e.key === 'Q') rotate(-1);
+  else if (e.key === 'Escape') cancelDrag();
   else return;
   e.preventDefault();
 });
@@ -370,10 +410,10 @@ newGame(params.get('seed') || undefined);
 if (!localStorage.getItem('sheqil.seenHelp')) showHelp();
 
 function frame(): void {
-  renderer.draw(game, preview(), busy ? new Set() : hints);
+  renderer.draw(game, drag?.started ? drag.ghosts : [], drag?.target?.k ?? null);
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
 
 // For automated tests and the console.
-(window as unknown as { sheqil: unknown }).sheqil = { get game() { return game; }, place: (q: number, r: number) => tryPlace({ q, r }, false) };
+(window as unknown as { sheqil: unknown }).sheqil = { get game() { return game; }, place: (slot: number, q: number, r: number, rot: number) => place(slot, q, r, rot) };

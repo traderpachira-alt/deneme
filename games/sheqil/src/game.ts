@@ -103,6 +103,10 @@ export class Game {
     this.seed = seed;
     this.rng = makeRng(seed);
     BASE_ZONES.forEach((z, i) => this.addZone(z, i === 0));
+    // The game opens with a random tile in the centre.
+    const centre = this.cellAt(0, 0)!;
+    centre.tile = generateTile(this.rng);
+    centre.placedTurn = 0;
     for (let i = 0; i < SLOT_COUNT; i++) this.slots.push(generateTile(this.rng));
   }
 
@@ -118,7 +122,7 @@ export class Game {
   /** Build a tile that fits a constrained empty cell (cells with more neighbours are picked more often). */
   private fittingTile(): Tile | null {
     const front = this.frontier();
-    if (!front.length || this.turn === 0) return null;
+    if (!front.length) return null;
     const weights = front.map((c) => {
       const n = DIRS.filter((d) => this.cellAt(c.q + d.q, c.r + d.r)?.tile).length;
       return n * n;
@@ -207,8 +211,8 @@ export class Game {
         if (n.tile[opposite(d)] !== tile[d]) return false;
       }
     }
-    // The very first tile may go anywhere in the open zone; later ones must touch the board.
-    return adjacent || this.turn === 0;
+    // New tiles must touch the board (the centre always starts with a tile).
+    return adjacent;
   }
 
   validRotations(q: number, r: number, tile: Tile): number[] {
@@ -222,10 +226,6 @@ export class Game {
     const out: Cell[] = [];
     for (const c of this.cells.values()) {
       if (c.tile || !this.zones[c.zone].unlocked) continue;
-      if (this.turn === 0) {
-        out.push(c);
-        continue;
-      }
       for (const d of DIRS) {
         if (this.cellAt(c.q + d.q, c.r + d.r)?.tile) {
           out.push(c);

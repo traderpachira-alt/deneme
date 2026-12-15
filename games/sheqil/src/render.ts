@@ -35,18 +35,16 @@ interface Banner {
   t0: number;
 }
 
-export interface Preview {
+/** A spot where the tile being dragged would fit, already turned to the rotation it would use. */
+export interface Ghost {
   q: number;
   r: number;
+  k: string;
+  rot: number;
   tile: Tile;
-  valid: boolean;
 }
 
-const BG_TOP = '#16324a';
-const BG_BOTTOM = '#0d1e2e';
-const EMPTY = '#284660';
-const EMPTY_EDGE = '#37607f';
-const LOCKED = '#172b3d';
+const BG = '#15293b';
 const GOLD = '#f6c453';
 
 function easeOutBack(t: number): number {
@@ -112,7 +110,6 @@ export class Renderer {
   private flashes: Flash[] = [];
   private banners: Banner[] = [];
   private shake = { mag: 0, t0: 0 };
-  private bump: { k: string; t0: number } | null = null;
   private placedAt = new Map<string, number>();
   /** Frame time, set at the start of every draw. */
   private now = 0;
@@ -165,10 +162,6 @@ export class Renderer {
     this.placedAt.set(k, performance.now());
   }
 
-  invalid(k: string): void {
-    this.bump = { k, t0: performance.now() };
-  }
-
   regionClosed(game: Game, region: Region, order: number): void {
     const t0 = performance.now() + order * 140;
     this.flashes.push({ wedges: region.wedges, t0 });
@@ -217,17 +210,14 @@ export class Renderer {
 
   // ---- drawing ----
 
-  draw(game: Game, preview: Preview | null, hints: Set<string>): void {
+  draw(game: Game, ghosts: Ghost[], target: string | null): void {
     const ctx = this.ctx;
     this.ensureSize(game);
     this.now = performance.now();
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     const W = this.canvas.width / this.dpr;
     const H = this.canvas.height / this.dpr;
-    const g = ctx.createLinearGradient(0, 0, 0, H);
-    g.addColorStop(0, BG_TOP);
-    g.addColorStop(1, BG_BOTTOM);
-    ctx.fillStyle = g;
+    ctx.fillStyle = BG;
     ctx.fillRect(0, 0, W, H);
 
     ctx.save();
@@ -237,18 +227,48 @@ export class Renderer {
       ctx.translate((Math.random() - 0.5) * m, (Math.random() - 0.5) * m);
     }
 
-    // empty / locked cells
-    for (const c of game.cells.values()) if (!c.tile) this.drawEmpty(game, c, hints.has(c.k));
-    // placed tiles: shadows first, then tiles
+    this.drawZoneLines(game);
     for (const c of game.cells.values()) if (c.tile) this.drawShadow(c);
     for (const c of game.cells.values()) if (c.tile) this.drawTile(c, c.tile, c.scored, 1, this.placeScale(c.k));
-    this.drawZoneLines(game);
     this.drawFlashes(game);
-    if (preview) this.drawPreview(preview);
+    this.drawGhosts(ghosts, target);
     this.drawParticles();
     this.drawPopups();
     ctx.restore();
     this.drawBanners(W, H);
+  }
+
+  /** Ghost tiles on every spot where the dragged tile fits; the one it would drop on is solid. */
+  private drawGhosts(ghosts: Ghost[], target: string | null): void {
+    const ctx = this.ctx;
+    const pulse = 0.5 + 0.5 * Math.sin(this.now / 260);
+    for (const g of ghosts) {
+      const hit = g.k === target;
+      this.drawTile(g, g.tile, null, hit ? 0.95 : 0.26 + 0.08 * pulse, hit ? 1 : 0.9);
+      const { x, y } = this.center(g.q, g.r);
+      this.hexPath(x, y, this.size * (hit ? 1.02 : 0.9));
+      ctx.lineWidth = hit ? 3 : 1.5;
+      ctx.strokeStyle = hit ? '#ffffff' : `rgba(255,255,255,${0.35 + 0.2 * pulse})`;
+      ctx.stroke();
+    }
+  }
+
+  /** Nearest ghost to a point on screen, if it is close enough to snap to. */
+  snapTarget(ghosts: Ghost[], clientX: number, clientY: number): Ghost | null {
+    const rect = this.canvas.getBoundingClientRect();
+    const x = clientX - rect.left;
+    const y = clientY - rect.top;
+    let best: Ghost | null = null;
+    let bestD = this.size * 1.1;
+    for (const g of ghosts) {
+      const c = this.center(g.q, g.r);
+      const d = Math.hypot(c.x - x, c.y - y);
+      if (d < bestD) {
+        bestD = d;
+        best = g;
+      }
+    }
+    return best;
   }
 
   private placeScale(k: string): number {
@@ -271,46 +291,6 @@ export class Renderer {
       else ctx.lineTo(x + p.x, y + p.y);
     }
     ctx.closePath();
-  }
-
-  private drawEmpty(game: Game, c: Cell, hint: boolean): void {
-    const ctx = this.ctx;
-    const { x, y } = this.center(c.q, c.r);
-    let dx = 0;
-    if (this.bump && this.bump.k === c.k) {
-      const t = (this.now - this.bump.t0) / 300;
-      if (t < 1) dx = Math.sin(t * Math.PI * 6) * 4 * (1 - t);
-      else this.bump = null;
-    }
-    const unlocked = game.zones[c.zone].unlocked;
-    this.hexPath(x + dx, y, this.size * 0.94);
-    ctx.fillStyle = unlocked ? EMPTY : LOCKED;
-    ctx.fill();
-    ctx.lineWidth = 1;
-    ctx.strokeStyle = unlocked ? EMPTY_EDGE : '#22394f';
-    ctx.stroke();
-    if (!unlocked) {
-      // hatch
-      ctx.save();
-      this.hexPath(x, y, this.size * 0.94);
-      ctx.clip();
-      ctx.strokeStyle = 'rgba(255,255,255,0.05)';
-      ctx.lineWidth = 2;
-      for (let i = -3; i <= 3; i++) {
-        ctx.beginPath();
-        ctx.moveTo(x + i * this.size * 0.4 - this.size, y + this.size);
-        ctx.lineTo(x + i * this.size * 0.4 + this.size, y - this.size);
-        ctx.stroke();
-      }
-      ctx.restore();
-    }
-    if (hint) {
-      const pulse = 0.5 + 0.5 * Math.sin(this.now / 300);
-      ctx.beginPath();
-      ctx.arc(x, y, this.size * (0.12 + 0.03 * pulse), 0, Math.PI * 2);
-      ctx.fillStyle = `rgba(255,255,255,${0.25 + 0.2 * pulse})`;
-      ctx.fill();
-    }
   }
 
   private drawShadow(c: Cell): void {
@@ -404,17 +384,17 @@ export class Renderer {
         ctx.moveTo(x + a.x, y + a.y);
         ctx.lineTo(x + b.x, y + b.y);
         if (!outer) {
-          ctx.strokeStyle = 'rgba(246,196,83,0.35)';
-          ctx.lineWidth = 2;
+          ctx.strokeStyle = 'rgba(255,255,255,0.16)';
+          ctx.lineWidth = 1.5;
           ctx.setLineDash([]);
         } else if (outer.unlocked) {
-          ctx.strokeStyle = GOLD;
-          ctx.lineWidth = 3;
+          ctx.strokeStyle = 'rgba(246,196,83,0.7)';
+          ctx.lineWidth = 2;
           ctx.setLineDash([]);
         } else {
-          ctx.strokeStyle = 'rgba(200,215,230,0.55)';
-          ctx.lineWidth = 2.5;
-          ctx.setLineDash([5, 5]);
+          ctx.strokeStyle = 'rgba(200,215,230,0.3)';
+          ctx.lineWidth = 1.5;
+          ctx.setLineDash([4, 6]);
         }
         ctx.stroke();
       }
@@ -467,32 +447,6 @@ export class Renderer {
         ctx.fill();
       }
     }
-  }
-
-  private drawPreview(p: Preview): void {
-    const ctx = this.ctx;
-    const { x, y } = this.center(p.q, p.r);
-    const bob = Math.sin(this.now / 220) * this.size * 0.03;
-    this.drawTile(p, p.tile, null, p.valid ? 0.88 : 0.45, 1, { x, y: y - this.size * 0.06 + bob });
-    this.hexPath(x, y, this.size * 1.02);
-    ctx.lineWidth = 3;
-    ctx.strokeStyle = p.valid ? '#ffffff' : '#ff5a5a';
-    ctx.stroke();
-    if (!p.valid) return;
-    // mark edges that match / face open cells
-    ctx.save();
-    ctx.lineWidth = 3;
-    for (let d = 0; d < 6; d++) {
-      const a = corner(d, this.size * 0.97);
-      const b = corner(d + 1, this.size * 0.97);
-      ctx.beginPath();
-      ctx.moveTo(x + a.x, y + a.y);
-      ctx.lineTo(x + b.x, y + b.y);
-      ctx.strokeStyle = COLORS[p.tile[d]].light;
-      ctx.globalAlpha = 0.6;
-      ctx.stroke();
-    }
-    ctx.restore();
   }
 
   private drawParticles(): void {
