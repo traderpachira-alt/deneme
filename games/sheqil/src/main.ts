@@ -1,7 +1,7 @@
 import { sfx } from './audio';
 import { BIG_MULTIPLIER, BIG_REGION, CONTINUE_VALUE, DISCARD_COST, Game, MULTI_BONUS, STREAK_BONUS, UNLOCK_THRESHOLD, type PlaceResult } from './game';
 import { SPECIAL_INFO } from './quests';
-import { getLayout, LAYOUT_NAMES, type GridKind } from './grid';
+import { getLayout, GRID_KINDS, LAYOUT_NAMES, type GridKind } from './grid';
 import { drawSpecialIcon, drawTileIcon, iconUnit, Renderer, type Ghost } from './render';
 import { randomSeed } from './rng';
 import { COLORS, rotateTile, type Tile } from './tiles';
@@ -22,7 +22,6 @@ const specialsEl = $('#specials');
 const streakEl = $('#streak');
 
 const renderer = new Renderer(canvas);
-const GRID_KINDS: GridKind[] = ['hex', 'square', 'tri'];
 const isKind = (v: string | null): v is GridKind => GRID_KINDS.includes(v as GridKind);
 /** Board layout of the current game; new games keep the last one chosen. */
 let kind: GridKind = 'hex';
@@ -218,11 +217,19 @@ function select(i: number): void {
 }
 
 function rotate(dir: number): void {
-  rotations[selected] = (rotations[selected] + dir + game.n) % game.n;
-  sfx.rotate();
+  // only turns that map the shape onto itself (a kite or a pentagon cannot turn at all)
+  const turns = game.layout.rotations;
   const el = slotEls[selected].querySelector('canvas')!;
+  if (turns.length < 2) {
+    sfx.invalid();
+    el.animate([{ transform: 'rotate(0)' }, { transform: 'rotate(-6deg)' }, { transform: 'rotate(6deg)' }, { transform: 'rotate(0)' }], { duration: 220 });
+    return;
+  }
+  const i = Math.max(0, turns.indexOf(rotations[selected]));
+  rotations[selected] = turns[(i + dir + turns.length) % turns.length];
+  sfx.rotate();
   el.style.transition = 'none';
-  el.style.transform = `rotate(${(-360 / game.n) * dir}deg)`;
+  el.style.transform = `rotate(${(-360 / turns.length) * dir}deg)`;
   refreshSlots();
   requestAnimationFrame(() => {
     el.style.transition = '';
@@ -374,7 +381,7 @@ function showHelp(): void {
        touch
          ? 'Karoya dokunursan döner. Bıraktığında karo, sığdığı yöne kendiliğinden döner.'
          : 'Karoya tıklayınca ya da R tuşu / fare tekerleğiyle döner. Bıraktığında karo sığdığı yöne kendiliğinden döner.'
-     } Yeni oyunda altıgen, kare ya da üçgen tahta seçebilirsin.</p>`,
+     } Yeni oyunda altı tahta düzeninden birini seçebilirsin: altıgen, kare, üçgen, baklava, beşgen, uçurtma. Baklava sadece ters dönebilir; beşgen ve uçurtma hiç dönmez, karo bıraktığın hücreye göre oturur.</p>`,
     [{ label: 'Oyna', primary: true, action: () => {} }],
     { dismissible: true },
   );
@@ -545,13 +552,21 @@ $('#btn-discard').addEventListener('click', discard);
 $('#btn-help').addEventListener('click', showHelp);
 /** Small outline of a layout's tile, for the picker. */
 function layoutIcon(k: GridKind): string {
-  const pts = getLayout(k).icon;
+  const pts = getLayout(k).shape;
   const xs = pts.map((p) => p.x);
   const ys = pts.map((p) => p.y);
   const cx = (Math.min(...xs) + Math.max(...xs)) / 2;
   const cy = (Math.min(...ys) + Math.max(...ys)) / 2;
-  const d = pts.map((p) => `${(12 + (p.x - cx) * 10).toFixed(1)},${(12 + (p.y - cy) * 10).toFixed(1)}`).join(' ');
+  const sc = 20 / Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
+  const d = pts.map((p) => `${(12 + (p.x - cx) * sc).toFixed(1)},${(12 + (p.y - cy) * sc).toFixed(1)}`).join(' ');
   return `<svg viewBox="0 0 24 24" aria-hidden="true"><polygon points="${d}"/></svg>`;
+}
+
+/** "6 kenar", plus how the tile can turn when it cannot turn freely. */
+function turnText(k: GridKind): string {
+  const l = getLayout(k);
+  const r = l.rotations.length;
+  return `${l.edges} kenar${r === 1 ? ' · dönmez' : r < l.edges ? ` · ${r} yön` : ''}`;
 }
 
 function askNewGame(): void {
@@ -560,7 +575,7 @@ function askNewGame(): void {
     `<h2>Yeni oyun</h2>
      <p class="muted">Tahta düzenini seç. Her düzenin rekoru ayrı tutulur.</p>
      <div class="layouts">${GRID_KINDS.map(
-       (k) => `<button type="button" class="layout-pick${k === kind ? ' on' : ''}" data-kind="${k}">${layoutIcon(k)}<span>${LAYOUT_NAMES[k]}</span><em>${getLayout(k).edges} kenar · rekor ${Number(localStorage.getItem(k === 'hex' ? 'sheqil.best' : `sheqil.best.${k}`) ?? 0)}</em></button>`,
+       (k) => `<button type="button" class="layout-pick${k === kind ? ' on' : ''}" data-kind="${k}">${layoutIcon(k)}<span>${LAYOUT_NAMES[k]}</span><em>${turnText(k)}</em><em>rekor ${Number(localStorage.getItem(k === 'hex' ? 'sheqil.best' : `sheqil.best.${k}`) ?? 0)}</em></button>`,
      ).join('')}</div>
      <p class="muted">Şu anki oyun kaybolacak.</p>`,
     [

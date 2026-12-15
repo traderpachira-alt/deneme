@@ -1,9 +1,11 @@
-// Board layouts. Every layout is a set of convex polygon cells in world units (y down).
+// Board layouts. Every layout is a set of convex polygon cells in world units (y down), all the same shape.
 // A cell's corners run clockwise on screen; edge/wedge i lies between corner i and corner i+1.
+// Corners are numbered the same way in every cell (from the same corner of the shape), so a tile's
+// wedge i always lands on the same part of the shape, whichever way the cell is turned.
 // The game only needs: each edge's neighbour cell and which of the neighbour's edges touches it.
 import { corner, hexToPixel, SQRT3 } from './hex';
 
-export type GridKind = 'hex' | 'square' | 'tri';
+export type GridKind = 'hex' | 'square' | 'tri' | 'rhomb' | 'cairo' | 'kite';
 
 export interface Pt {
   x: number;
@@ -12,12 +14,12 @@ export interface Pt {
 
 export interface GridCell {
   k: string;
-  /** Centre (incentre) in world units. */
+  /** Centre (average of the corners) in world units. */
   x: number;
   y: number;
   /** Corners in world units, absolute. */
   poly: Pt[];
-  /** Inradius: distance from the centre to every edge (the cells are regular polygons). */
+  /** Shortest distance from the centre to an edge. */
   inr: number;
   /** Neighbour across edge i (null at the lattice edge), and the neighbour's edge index that touches it. */
   nb: (string | null)[];
@@ -38,61 +40,65 @@ export interface Layout {
   name: string;
   /** Edges (and wedges) per cell. */
   edges: number;
+  /** Turns that map the shape onto itself (in edge steps). A hexagon has 0..5, a kite only 0. */
+  rotations: number[];
   /** Zones from the centre outwards. */
   zones: ZoneDef[];
   /** Cell the game starts with a tile on. */
   start: string;
   cells: Map<string, GridCell>;
-  /** Unit tile shape for tray icons, centred on (0,0), circumradius 1. */
-  icon: Pt[];
+  /** The tile shape as the tray shows it: corners relative to the centre, world units. */
+  shape: Pt[];
 }
 
 /** Rings beyond the base zones that "continue" can open. */
 export const EXTRA_RINGS = 6;
 
+const zones3 = (a: number, b: number, c: number): ZoneDef[] => [
+  { minRing: 0, maxRing: a, value: 3, name: 'Merkez' },
+  { minRing: a + 1, maxRing: b, value: 2, name: 'Orta halka' },
+  { minRing: b + 1, maxRing: c, value: 1, name: 'Dış halka' },
+];
+
 const ZONES: Record<GridKind, ZoneDef[]> = {
-  hex: [
-    { minRing: 0, maxRing: 1, value: 3, name: 'Merkez' },
-    { minRing: 2, maxRing: 3, value: 2, name: 'Orta halka' },
-    { minRing: 4, maxRing: 4, value: 1, name: 'Dış halka' },
-  ],
-  square: [
-    { minRing: 0, maxRing: 1, value: 3, name: 'Merkez' },
-    { minRing: 2, maxRing: 2, value: 2, name: 'Orta halka' },
-    { minRing: 3, maxRing: 3, value: 1, name: 'Dış halka' },
-  ],
-  tri: [
-    { minRing: 0, maxRing: 1, value: 3, name: 'Merkez' },
-    { minRing: 2, maxRing: 2, value: 2, name: 'Orta halka' },
-    { minRing: 3, maxRing: 3, value: 1, name: 'Dış halka' },
-  ],
+  hex: zones3(1, 3, 4),
+  square: zones3(1, 2, 3),
+  tri: zones3(1, 2, 3),
+  rhomb: zones3(1, 2, 3),
+  cairo: zones3(1, 2, 3),
+  kite: zones3(1, 2, 3),
 };
 
-export const LAYOUT_NAMES: Record<GridKind, string> = { hex: 'Altıgen', square: 'Kare', tri: 'Üçgen' };
+export const GRID_KINDS: GridKind[] = ['hex', 'square', 'tri', 'rhomb', 'cairo', 'kite'];
+
+export const LAYOUT_NAMES: Record<GridKind, string> = {
+  hex: 'Altıgen',
+  square: 'Kare',
+  tri: 'Üçgen',
+  rhomb: 'Baklava',
+  cairo: 'Beşgen',
+  kite: 'Uçurtma',
+};
 
 const r4 = (v: number) => Math.round(v * 1e4) / 1e4;
 const vkey = (p: Pt) => `${r4(p.x)},${r4(p.y)}`;
 
-interface RawCell {
-  poly: Pt[];
-}
+type RawCell = Pt[];
 
-function regularIcon(n: number, startDeg: number): Pt[] {
-  return Array.from({ length: n }, (_, i) => {
-    const a = ((startDeg + (360 / n) * i) * Math.PI) / 180;
-    return { x: Math.cos(a), y: Math.sin(a) };
-  });
+/** Hexagon centres of a pointy-top lattice with radius `R`, out to `extent` rings. */
+function hexCentres(extent: number, R: number): Pt[] {
+  const out: Pt[] = [];
+  for (let q = -extent; q <= extent; q++)
+    for (let r = -extent; r <= extent; r++) if (Math.abs(q + r) <= extent) out.push(hexToPixel(q, r, R));
+  return out;
 }
 
 function rawCells(kind: GridKind, extent: number): RawCell[] {
   const out: RawCell[] = [];
+  const at = (c: Pt, p: Pt): Pt => ({ x: c.x + p.x, y: c.y + p.y });
+  const mid = (a: Pt, b: Pt): Pt => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
   if (kind === 'hex') {
-    for (let q = -extent; q <= extent; q++)
-      for (let r = -extent; r <= extent; r++) {
-        if (Math.abs(q + r) > extent) continue;
-        const c = hexToPixel(q, r, 1);
-        out.push({ poly: Array.from({ length: 6 }, (_, i) => corner(i, 1)).map((p) => ({ x: c.x + p.x, y: c.y + p.y })) });
-      }
+    for (const c of hexCentres(extent, 1)) out.push(Array.from({ length: 6 }, (_, i) => at(c, corner(i, 1))));
   } else if (kind === 'square') {
     const s = 1.6; // side: about the same area as a hexagon of radius 1
     const h = s / 2;
@@ -100,35 +106,114 @@ function rawCells(kind: GridKind, extent: number): RawCell[] {
       for (let j = -extent; j <= extent; j++) {
         const x = i * s;
         const y = j * s;
-        out.push({
-          poly: [
-            { x: x - h, y: y - h },
-            { x: x + h, y: y - h },
-            { x: x + h, y: y + h },
-            { x: x - h, y: y + h },
-          ],
-        });
+        out.push([
+          { x: x - h, y: y - h },
+          { x: x + h, y: y - h },
+          { x: x + h, y: y + h },
+          { x: x - h, y: y + h },
+        ]);
       }
-  } else {
+  } else if (kind === 'tri') {
     const L = 2.2; // side
     const v = (i: number, j: number): Pt => ({ x: i * L + (j * L) / 2, y: (j * L * SQRT3) / 2 });
     for (let i = -2 * extent; i <= 2 * extent; i++)
       for (let j = -2 * extent; j <= 2 * extent; j++) {
-        out.push({ poly: [v(i, j), v(i + 1, j), v(i, j + 1)] });
-        out.push({ poly: [v(i + 1, j), v(i + 1, j + 1), v(i, j + 1)] });
+        out.push([v(i, j), v(i + 1, j), v(i, j + 1)]);
+        out.push([v(i + 1, j), v(i + 1, j + 1), v(i, j + 1)]);
+      }
+  } else if (kind === 'rhomb') {
+    // every hexagon split into three 60°/120° rhombi from its centre ("baklava")
+    const R = 1.73;
+    for (const c of hexCentres(extent, R)) {
+      const v = (i: number) => at(c, corner(i, R));
+      for (const i of [0, 2, 4]) out.push([c, v(i), v(i + 1), v(i + 2)]);
+    }
+  } else if (kind === 'kite') {
+    // every hexagon split into six kites: centre, edge midpoint, corner, next edge midpoint
+    const R = 2.45;
+    for (const c of hexCentres(extent, R)) {
+      const v = (i: number) => at(c, corner(i, R));
+      for (let i = 0; i < 6; i++) out.push([c, mid(v(i), v(i + 1)), v(i + 1), mid(v(i + 1), v(i + 2))]);
+    }
+  } else {
+    // Cairo pentagons. Four-way corners sit on a square lattice (spacing 2); every lattice square holds a short
+    // "bow-tie" edge, horizontal and vertical in a checkerboard. With a = 0.5486 all five sides are equal.
+    const a = 0.5486;
+    const k = 1.12;
+    const P = (x: number, y: number): Pt => ({ x: x * k, y: y * k });
+    for (let i = -extent; i <= extent; i++)
+      for (let j = -extent; j <= extent; j++) {
+        const x = 2 * i;
+        const y = 2 * j;
+        if ((i + j) % 2 === 0) {
+          const A = P(x + 1 - a, y + 1);
+          const B = P(x + 1 + a, y + 1);
+          out.push([P(x, y + 2), A, B, P(x + 2, y + 2), P(x + 1, y + 3 - a)]);
+          out.push([P(x, y), P(x + 1, y - 1 + a), P(x + 2, y), B, A]);
+        } else {
+          const C = P(x + 1, y + 1 - a);
+          const D = P(x + 1, y + 1 + a);
+          out.push([P(x, y), C, D, P(x, y + 2), P(x - 1 + a, y + 1)]);
+          out.push([P(x + 2, y), P(x + 3 - a, y + 1), P(x + 2, y + 2), D, C]);
+        }
       }
   }
   // make every polygon clockwise on screen (positive signed area with y down)
-  for (const c of out) {
-    let a = 0;
-    for (let i = 0; i < c.poly.length; i++) {
-      const p = c.poly[i];
-      const q = c.poly[(i + 1) % c.poly.length];
-      a += p.x * q.y - q.x * p.y;
+  for (const poly of out) {
+    let s = 0;
+    for (let i = 0; i < poly.length; i++) {
+      const p = poly[i];
+      const q = poly[(i + 1) % poly.length];
+      s += p.x * q.y - q.x * p.y;
     }
-    if (a < 0) c.poly.reverse();
+    if (s < 0) poly.reverse();
   }
   return out;
+}
+
+/** Per corner: interior angle and the length of the edge that starts there (rounded, as text). */
+function signature(poly: Pt[]): string[] {
+  const n = poly.length;
+  return poly.map((p, i) => {
+    const a = poly[(i + n - 1) % n];
+    const b = poly[(i + 1) % n];
+    const ang = Math.abs(Math.atan2(a.y - p.y, a.x - p.x) - Math.atan2(b.y - p.y, b.x - p.x));
+    const deg = Math.round(((ang > Math.PI ? 2 * Math.PI - ang : ang) * 180) / Math.PI);
+    const len = Math.round(Math.hypot(b.x - p.x, b.y - p.y) * 100);
+    return `${String(deg).padStart(3, '0')}:${String(len).padStart(4, '0')}`;
+  });
+}
+
+const rotated = <T>(xs: T[], r: number): T[] => xs.map((_, i) => xs[(i + r) % xs.length]);
+
+/** Start the corner list at the same corner of the shape in every cell (the smallest signature, ties: lowest index). */
+function canonical(poly: Pt[]): Pt[] {
+  const sig = signature(poly);
+  let best = 0;
+  let bestKey = sig.join('|');
+  for (let r = 1; r < poly.length; r++) {
+    const key = rotated(sig, r).join('|');
+    if (key < bestKey) {
+      best = r;
+      bestKey = key;
+    }
+  }
+  return rotated(poly, best);
+}
+
+/**
+ * The tile as the tray shows it. Any cell would do (corners are numbered the same way in all of them), so take the
+ * orientation that sits best: lowest, then with its weight at the bottom (a triangle on its base, a flat rhombus).
+ */
+function trayShape(cells: GridCell[]): Pt[] {
+  const score = (c: GridCell) => {
+    const ys = c.poly.map((p) => p.y);
+    const h = Math.max(...ys) - Math.min(...ys);
+    const low = c.y - (Math.max(...ys) + Math.min(...ys)) / 2; // > 0 when the centre sits low
+    return Math.round(h * 100) * 1000 - Math.round(low * 100);
+  };
+  const best = cells.reduce((a, b) => (score(b) < score(a) ? b : a));
+  return best.poly.map((p) => ({ x: p.x - best.x, y: p.y - best.y }));
 }
 
 const cache = new Map<GridKind, Layout>();
@@ -138,18 +223,26 @@ export function getLayout(kind: GridKind): Layout {
   if (hit) return hit;
   const zones = ZONES[kind];
   const maxRing = zones[zones.length - 1].maxRing + EXTRA_RINGS;
-  const raw = rawCells(kind, maxRing + 3);
+  const raw = rawCells(kind, maxRing + 3).map(canonical);
 
-  // centres and keys
-  const cells: GridCell[] = raw.map((c) => {
-    const n = c.poly.length;
-    const x = c.poly.reduce((s, p) => s + p.x, 0) / n;
-    const y = c.poly.reduce((s, p) => s + p.y, 0) / n;
-    const a = c.poly[0];
-    const b = c.poly[1];
-    const inr = Math.abs((b.x - a.x) * (a.y - y) - (a.x - x) * (b.y - a.y)) / Math.hypot(b.x - a.x, b.y - a.y);
-    return { k: `${r4(x)},${r4(y)}`, x, y, poly: c.poly, inr, nb: [], nbEdge: [], ring: -1 };
-  });
+  // centres and keys (the same cell can come out twice from neighbouring lattice pieces)
+  const seen = new Set<string>();
+  const cells: GridCell[] = [];
+  for (const poly of raw) {
+    const n = poly.length;
+    const x = poly.reduce((s, p) => s + p.x, 0) / n;
+    const y = poly.reduce((s, p) => s + p.y, 0) / n;
+    const k = `${r4(x)},${r4(y)}`;
+    if (seen.has(k)) continue;
+    seen.add(k);
+    let inr = Infinity;
+    for (let i = 0; i < n; i++) {
+      const a = poly[i];
+      const b = poly[(i + 1) % n];
+      inr = Math.min(inr, Math.abs((b.x - a.x) * (a.y - y) - (a.x - x) * (b.y - a.y)) / Math.hypot(b.x - a.x, b.y - a.y));
+    }
+    cells.push({ k, x, y, poly, inr, nb: [], nbEdge: [], ring: -1 });
+  }
 
   // edges -> neighbours
   const edgeMap = new Map<string, Array<[number, number]>>();
@@ -168,20 +261,20 @@ export function getLayout(kind: GridKind): Layout {
       cells[ci].nbEdge[e] = other ? other[1] : -1;
     }
   }
-  cells.forEach((c) => {
-    for (let e = 0; e < c.poly.length; e++) if (c.nb[e] === undefined) (c.nb[e] = null), (c.nbEdge[e] = -1);
-  });
 
   // rings: breadth-first over cells that share a corner, starting from the centre
   const byVertex = new Map<string, number[]>();
-  cells.forEach((c, ci) => c.poly.forEach((p) => {
-    const vk = vkey(p);
-    if (!byVertex.has(vk)) byVertex.set(vk, []);
-    byVertex.get(vk)!.push(ci);
-  }));
-  let frontier: number[];
-  if (kind === 'tri') frontier = byVertex.get(vkey({ x: 0, y: 0 }))!; // the six triangles around the origin
-  else frontier = [cells.reduce((best, c, i) => (Math.hypot(c.x, c.y) < Math.hypot(cells[best].x, cells[best].y) ? i : best), 0)];
+  cells.forEach((c, ci) =>
+    c.poly.forEach((p) => {
+      const vk = vkey(p);
+      if (!byVertex.has(vk)) byVertex.set(vk, []);
+      byVertex.get(vk)!.push(ci);
+    }),
+  );
+  // when the origin is a corner (triangles, rhombi, kites, pentagons) every cell around it is ring 0
+  let frontier = byVertex.get(vkey({ x: 0, y: 0 })) ?? [];
+  if (frontier.length < 2)
+    frontier = [cells.reduce((best, c, i) => (Math.hypot(c.x, c.y) < Math.hypot(cells[best].x, cells[best].y) ? i : best), 0)];
   frontier.forEach((i) => (cells[i].ring = 0));
   for (let ring = 1; ring <= maxRing; ring++) {
     const next: number[] = [];
@@ -196,18 +289,22 @@ export function getLayout(kind: GridKind): Layout {
   }
 
   const kept = cells.filter((c) => c.ring !== -1 && c.ring <= maxRing);
+  for (const c of kept) for (let e = 0; e < c.poly.length; e++) if (c.nb[e] === undefined) (c.nb[e] = null), (c.nbEdge[e] = -1);
   const map = new Map(kept.map((c) => [c.k, c]));
-  // the start cell: the ring-0 cell closest to the origin (for triangles: the one pointing up, to the right)
+  // the start cell: the ring-0 cell closest to the origin, then the highest, then the rightmost
   const ring0 = kept.filter((c) => c.ring === 0).sort((a, b) => Math.hypot(a.x, a.y) - Math.hypot(b.x, b.y) || a.y - b.y || b.x - a.x);
-  const edges = kept[0].poly.length;
+  const startCell = ring0[0];
+  const sig = signature(startCell.poly);
+  const edges = startCell.poly.length;
   const layout: Layout = {
     kind,
     name: LAYOUT_NAMES[kind],
     edges,
+    rotations: Array.from({ length: edges }, (_, r) => r).filter((r) => rotated(sig, r).join('|') === sig.join('|')),
     zones,
-    start: ring0[0].k,
+    start: startCell.k,
     cells: map,
-    icon: kind === 'hex' ? regularIcon(6, -30) : kind === 'square' ? regularIcon(4, -135) : regularIcon(3, -90),
+    shape: trayShape(kept.filter((c) => c.ring === 0)),
   };
   cache.set(kind, layout);
   return layout;

@@ -197,7 +197,8 @@ export class Game {
       }
     }
     // A free random rotation so the fit is not handed over ready-made.
-    return rotateTile(tile.map((c) => c ?? 0), Math.floor(this.rng() * this.n));
+    const rots = this.layout.rotations;
+    return rotateTile(tile.map((c) => c ?? 0), rots[Math.floor(this.rng() * rots.length)]);
   }
 
   private addZone(def: ZoneDef, unlocked: boolean): Zone {
@@ -261,7 +262,7 @@ export class Game {
 
   validRotations(k: string, tile: Tile): number[] {
     const out: number[] = [];
-    for (let rot = 0; rot < this.n; rot++) if (this.canPlace(k, rotateTile(tile, rot))) out.push(rot);
+    for (const rot of this.layout.rotations) if (this.canPlace(k, rotateTile(tile, rot))) out.push(rot);
     return out;
   }
 
@@ -294,7 +295,7 @@ export class Game {
     const front = this.frontier();
     for (const tile of this.slots) {
       if (!tile) continue;
-      for (const c of front) for (let rot = 0; rot < this.n; rot++) if (this.canPlace(c.k, rotateTile(tile, rot))) return true;
+      for (const c of front) for (const rot of this.layout.rotations) if (this.canPlace(c.k, rotateTile(tile, rot))) return true;
     }
     return false;
   }

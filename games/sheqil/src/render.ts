@@ -239,8 +239,8 @@ export class Renderer {
   /** CSS size of the dragged tile's canvas, so it matches the tiles on the board. */
   dragBox(minUnit = 0): { w: number; h: number; unit: number } {
     const l = this.layout!;
-    const unit = Math.max(circumradius(l) * this.size, minUnit);
-    const b = iconBounds(l.icon);
+    const unit = Math.max(this.size, minUnit);
+    const b = bounds(l.shape);
     return { w: (b.w * unit) / ICON_FILL, h: (b.h * unit) / ICON_FILL, unit };
   }
 
@@ -299,7 +299,7 @@ export class Renderer {
     const { x, y } = this.center(k);
     ctx.save();
     ctx.globalAlpha = alpha;
-    roundedPolyPath(ctx, x, y, shapeOf(g), this.size * scale * tileScale(g.inr) * 0.9, g.inr);
+    roundedPolyPath(ctx, x, y, tileOf(g), this.size * scale * 0.9);
     ctx.lineWidth = Math.max(2, this.size * 0.09);
     ctx.strokeStyle = GOLD;
     ctx.stroke();
@@ -359,7 +359,7 @@ export class Renderer {
       const hit = g.k === target;
       const { x, y } = this.center(g.k);
       const cell = this.cell(g.k);
-      const outline = () => roundedPolyPath(ctx, x, y, shapeOf(cell), this.size * tileScale(cell.inr), cell.inr);
+      const outline = () => roundedPolyPath(ctx, x, y, tileOf(cell), this.size);
       this.drawTile(g.k, g.tile, null, hit ? 1 : 0.3 + 0.1 * pulse, 1);
       if (g.gold) this.goldRim(g.k, 1, hit ? 1 : 0.4);
       if (!hit) continue;
@@ -376,7 +376,7 @@ export class Renderer {
     const x = clientX - rect.left;
     const y = clientY - rect.top;
     let best: Ghost | null = null;
-    let bestD = this.size * (this.layout ? circumradius(this.layout) : 1) * 1.1;
+    let bestD = this.size * (this.layout ? reach(this.layout.shape) : 1) * 1.1;
     for (const g of ghosts) {
       const c = this.center(g.k);
       const d = Math.hypot(c.x - x, c.y - y);
@@ -404,7 +404,7 @@ export class Renderer {
     const g = this.cell(k);
     const { x, y } = this.center(k);
     const fade = alpha < 1 ? { into: SLOT_EMPTY, amount: 1 - alpha } : undefined;
-    paintTile(this.ctx, x, y, shapeOf(g), this.size * scale * tileScale(g.inr), g.inr, tile, scored, this.patternsOn ? this.patterns : null, this.dpr, fade);
+    paintTile(this.ctx, x, y, tileOf(g), this.size * scale, tile, scored, this.patternsOn ? this.patterns : null, this.dpr, fade);
   }
 
   private drawZoneLines(game: Game): void {
@@ -598,11 +598,6 @@ const DIMMED = COLORS.map((c) => mix(c.base, '#000000', 0.26));
 /** Half the dark gap between neighbouring tiles, in world units (the same for every layout). */
 const HALF_GAP = 0.07;
 
-/** Tiles are drawn a little smaller than their cell, which leaves the dark gap between neighbours. */
-function tileScale(inr: number): number {
-  return 1 - HALF_GAP / inr;
-}
-
 /** Tray icons fill this much of their canvas. */
 const ICON_FILL = 0.92;
 
@@ -617,22 +612,76 @@ function shapeOf(g: GridCell): Pt[] {
   return s;
 }
 
-/** Circumradius of the layout's cells (world units). */
-function circumradius(l: Layout): number {
-  const g = l.cells.get(l.start)!;
-  return Math.hypot(g.poly[0].x - g.x, g.poly[0].y - g.y);
+/**
+ * The tile drawn in a cell: the cell's polygon with every edge moved inwards by HALF_GAP, so the dark gap
+ * between neighbours is equally wide along every edge, whatever the shape.
+ */
+const insets = new WeakMap<Pt[], Pt[]>();
+function inset(shape: Pt[]): Pt[] {
+  let out = insets.get(shape);
+  if (out) return out;
+  const n = shape.length;
+  const lines = shape.map((a, i) => {
+    const b = shape[(i + 1) % n];
+    const len = Math.hypot(b.x - a.x, b.y - a.y);
+    let nx = -(b.y - a.y) / len;
+    let ny = (b.x - a.x) / len;
+    if (nx * -a.x + ny * -a.y < 0) (nx = -nx), (ny = -ny); // point towards the centre (0,0)
+    return { px: a.x + nx * HALF_GAP, py: a.y + ny * HALF_GAP, dx: b.x - a.x, dy: b.y - a.y };
+  });
+  out = shape.map((_, i) => {
+    const l1 = lines[(i + n - 1) % n];
+    const l2 = lines[i];
+    const den = l1.dx * l2.dy - l1.dy * l2.dx;
+    const t = ((l2.px - l1.px) * l2.dy - (l2.py - l1.py) * l2.dx) / den;
+    return { x: l1.px + l1.dx * t, y: l1.py + l1.dy * t };
+  });
+  insets.set(shape, out);
+  return out;
 }
 
-function iconBounds(icon: Pt[]): { w: number; h: number; cx: number; cy: number } {
-  const xs = icon.map((p) => p.x);
-  const ys = icon.map((p) => p.y);
+const tileOf = (g: GridCell): Pt[] => inset(shapeOf(g));
+
+/** Shortest distance from the centre to an edge, and the shortest edge. */
+function measure(shape: Pt[]): { inr: number; edge: number } {
+  let inr = Infinity;
+  let edge = Infinity;
+  shape.forEach((a, i) => {
+    const b = shape[(i + 1) % shape.length];
+    const len = Math.hypot(b.x - a.x, b.y - a.y);
+    edge = Math.min(edge, len);
+    inr = Math.min(inr, Math.abs((b.x - a.x) * a.y - a.x * (b.y - a.y)) / len);
+  });
+  return { inr, edge };
+}
+
+/** Corner rounding (world units): soft, but never more than the shape's small edges or corners allow. */
+const radii = new WeakMap<Pt[], number>();
+function cornerRadius(shape: Pt[]): number {
+  let r = radii.get(shape);
+  if (r === undefined) {
+    const m = measure(shape);
+    r = Math.min(0.14 * m.edge, 0.17 * m.inr);
+    radii.set(shape, r);
+  }
+  return r;
+}
+
+/** Farthest corner from the centre. */
+function reach(shape: Pt[]): number {
+  return Math.max(...shape.map((p) => Math.hypot(p.x, p.y)));
+}
+
+function bounds(shape: Pt[]): { w: number; h: number; cx: number; cy: number } {
+  const xs = shape.map((p) => p.x);
+  const ys = shape.map((p) => p.y);
   const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
   return { w: x1 - x0, h: y1 - y0, cx: (x0 + x1) / 2, cy: (y0 + y1) / 2 };
 }
 
-/** Polygon (corners relative to x,y, scaled by s) with softly rounded corners. */
-function roundedPolyPath(ctx: CanvasRenderingContext2D, x: number, y: number, shape: Pt[], s: number, inr: number): void {
-  const r = inr * 0.16 * s;
+/** Polygon (corners relative to x,y, in world units, drawn at s px per unit) with softly rounded corners. */
+function roundedPolyPath(ctx: CanvasRenderingContext2D, x: number, y: number, shape: Pt[], s: number): void {
+  const r = cornerRadius(shape) * s;
   const n = shape.length;
   const pts = shape.map((p) => ({ x: x + p.x * s, y: y + p.y * s }));
   ctx.beginPath();
@@ -652,7 +701,6 @@ function paintTile(
   y: number,
   shape: Pt[],
   s: number,
-  inr: number,
   tile: Tile,
   scored: boolean[] | null,
   patterns: (CanvasPattern | null)[] | null,
@@ -661,7 +709,7 @@ function paintTile(
 ): void {
   const n = shape.length;
   ctx.save();
-  roundedPolyPath(ctx, x, y, shape, s, inr);
+  roundedPolyPath(ctx, x, y, shape, s);
   ctx.clip();
   const big = s * 1.2; // wedges overshoot the rounded clip so the rim stays clean
   const at = (i: number) => {
@@ -720,13 +768,13 @@ function paintTile(
   ctx.restore();
 }
 
-/** Pixels per icon unit (tile circumradius) of an icon drawn into a w×h canvas. */
+/** Pixels per world unit of the layout's tile drawn into a w×h canvas. */
 export function iconUnit(w: number, h: number, layout: Layout): number {
-  const b = iconBounds(layout.icon);
+  const b = bounds(layout.shape);
   return Math.min(w / b.w, h / b.h) * ICON_FILL;
 }
 
-/** Set up a small standalone canvas and work out where the layout's tile icon goes in it. */
+/** Set up a small standalone canvas and work out where the layout's tile goes in it. */
 function iconCanvas(canvas: HTMLCanvasElement, layout: Layout) {
   const dpr = Math.min(window.devicePixelRatio || 1, 3);
   const rect = canvas.getBoundingClientRect();
@@ -735,30 +783,26 @@ function iconCanvas(canvas: HTMLCanvasElement, layout: Layout) {
   const ctx = canvas.getContext('2d')!;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, rect.width, rect.height);
-  const b = iconBounds(layout.icon);
-  // icon units: circumradius 1; scale them like a board cell so the gap and rounding match the board
-  const R = circumradius(layout);
-  const inr = layout.cells.get(layout.start)!.inr / R;
-  const fit = Math.min(rect.width / b.w, rect.height / b.h) * ICON_FILL;
-  const s = fit * (1 - HALF_GAP / R / inr);
-  return { ctx, dpr, s, inr, x: rect.width / 2 - b.cx * fit, y: rect.height / 2 - b.cy * fit };
+  const b = bounds(layout.shape);
+  const s = iconUnit(rect.width, rect.height, layout);
+  const shape = inset(layout.shape);
+  return { ctx, dpr, s, shape, inr: measure(shape).inr, x: rect.width / 2 - b.cx * s, y: rect.height / 2 - b.cy * s };
 }
 
 /** Draw a tile into a small standalone canvas (the tray slots and the dragged copy). */
 export function drawTileIcon(canvas: HTMLCanvasElement, tile: Tile | null, layout: Layout): void {
-  const { ctx, dpr, s, inr, x, y } = iconCanvas(canvas, layout);
+  const { ctx, dpr, s, shape, x, y } = iconCanvas(canvas, layout);
   if (!tile) return;
-  paintTile(ctx, x, y, layout.icon, s, inr, tile, null, null, dpr);
+  paintTile(ctx, x, y, shape, s, tile, null, null, dpr);
 }
 
 /** Tray icon for a special tile. */
 export function drawSpecialIcon(canvas: HTMLCanvasElement, sp: Special, layout: Layout): void {
-  const { ctx, dpr, s, inr, x, y } = iconCanvas(canvas, layout);
-  const shape = layout.icon;
+  const { ctx, dpr, s, shape, inr, x, y } = iconCanvas(canvas, layout);
   // symbols sit inside the shape's incircle
   const sym = s * inr;
   if (sp.kind === 'joker') {
-    paintTile(ctx, x, y, shape, s, inr, [0, 1, 2, 3, 0, 2].slice(0, shape.length), null, null, dpr);
+    paintTile(ctx, x, y, shape, s, [0, 1, 2, 3, 0, 2].slice(0, shape.length), null, null, dpr);
     // a white star: "fits anything"
     ctx.beginPath();
     for (let i = 0; i < 10; i++) {
@@ -773,8 +817,8 @@ export function drawSpecialIcon(canvas: HTMLCanvasElement, sp: Special, layout: 
     ctx.strokeStyle = '#0b0b0b';
     ctx.stroke();
   } else if (sp.tile) {
-    paintTile(ctx, x, y, shape, s, inr, sp.tile, null, null, dpr);
-    roundedPolyPath(ctx, x, y, shape, s * 0.9, inr);
+    paintTile(ctx, x, y, shape, s, sp.tile, null, null, dpr);
+    roundedPolyPath(ctx, x, y, shape, s * 0.9);
     ctx.lineWidth = Math.max(2, s * 0.09);
     ctx.strokeStyle = GOLD;
     ctx.stroke();

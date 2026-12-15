@@ -1,4 +1,4 @@
-# Sheqil: tasarım dokümanı (v0.5)
+# Sheqil: tasarım dokümanı (v0.6)
 
 Tessel'in karo eşleştirme fikrinden esinlenen ama kodu sıfırdan yazılmış bir bulmaca oyunu.
 Tessel'den kod, görsel ya da isim alınmadı.
@@ -21,12 +21,20 @@ Yeni oyun ekranında üç düzenden biri seçiliyor. Adreste `?grid=square` ya d
 | Altıgen | 6 | 7 | 30 | 24 | 61 | 60 hamle |
 | Kare | 4 | 9 | 16 | 24 | 49 | 48 hamle |
 | Üçgen | 3 | 24 | 30 | 42 | 96 | 95 hamle |
+| Baklava (v0.6) | 4 | 15 | 33 | 51 | 99 | 98 hamle |
+| Beşgen (v0.6) | 5 | 16 | 20 | 28 | 64 | 63 hamle |
+| Uçurtma (v0.6) | 4 | 18 | 24 | 30 | 72 | 71 hamle |
 
 - **Kare:** Komşu sayısı az olduğu için karolar daha kolay sığıyor ama bölgeler küçük kalıyor. Kısa ve hızlı bir oyun.
 - **Üçgen:** 3 dilimli küçük karolar, çok sayıda hamle. Bölgeler sık kapanıyor, zincir ve görevler daha çok devreye giriyor. Merkez, orijin etrafındaki 6 üçgenden oluşan bir altıgen.
+- **Baklava:** Her altıgen üç eşkenar dörtgene (60°/120°) bölünmüş. Karo sadece 180° dönebiliyor.
+- **Beşgen:** Kahire döşemesi; beş kenarı eşit, iki dik açılı beşgenler. Karo dönmüyor.
+- **Uçurtma:** Her altıgen altı uçurtmaya (60°, 90°, 120°, 90°) bölünmüş. Karo dönmüyor.
+- **Dönüş kuralı (v0.6):** Bir karo sadece şekli kendi üstüne getiren açılarla dönebiliyor. Her hücrede köşeler şeklin aynı köşesinden başlayarak numaralanıyor. Böylece karo, farklı yöne bakan hücrelere de aynı renk düzeniyle oturuyor; oyuncunun döndürmesine gerek kalmıyor.
+- Karolar arası boşluk her kenarda eşit: karo, hücrenin her kenarı içeri kaydırılarak çiziliyor.
 - Halkalar köşe paylaşan hücreler üzerinden sayılıyor. Bu yüzden kare tahta kare, üçgen tahta altıgen biçiminde büyüyor.
 - **Teknik:** Oyun mantığı artık sadece "bu kenarın komşusu kim, komşunun hangi kenarı değiyor" bilgisini kullanıyor (`src/grid.ts`). Yeni bir düzen eklemek için çokgen hücreleri üretmek yetiyor.
-- **Simülasyon** (60 oyun, rastgele bot): altıgen ~330, kare ~210, üçgen ~560 puan. Hepsinde tahta doluyor.
+- **Simülasyon** (40–60 oyun, rastgele bot): altıgen ~340, kare ~210, üçgen ~560, baklava ~610, beşgen ~295, uçurtma ~400 puan. Hepsinde tahta doluyor. Dönmeyen karolarda (beşgen, uçurtma) sıkışma biraz daha sık; ücretsiz değiştirme bunu karşılıyor.
 
 ## Halkalar (bölge sistemi)
 Altıgen düzende:
@@ -96,14 +104,15 @@ Görev ödülü olarak geliyor ve normal karo gibi sürükleniyor.
 2. **v0.2:** zincir bonusları, görevler, özel karolar (joker, altın; silgi v0.5'te kaldırıldı).
 3. **v0.3:** tahtanın sınırı bölge kapatmıyor.
 4. **v0.4:** kare ve üçgen tahta düzenleri, düzen başına rekor.
-5. **v0.5 (bu sürüm):** silgi kaldırıldı. Mobil arayüz baştan düzenlendi:
+5. **v0.5:** silgi kaldırıldı. Mobil arayüz baştan düzenlendi:
    - Üst çubukta skor, yardım ve tek bir menü düğmesi. Ses, yeni oyun ve bitir menünün içinde. Dokunma alanları 44 px.
    - Görevler eşit boyda üç kart, en fazla iki satır.
    - Alt panelde üç eşit karo yuvası ve yanında uzun "Değiştir" düğmesi.
    - Kartlar telefonda alttan açılan sayfa olarak geliyor, dışına dokununca kapanıyor.
    - Karo tutulunca küçülmek yerine büyüyor (tepside hafif büyüme, sürüklenen kopya tepsidekinden %18 büyük).
-6. **Sırada:**
-   - Belki baklava ya da karışık (kare + üçgen) düzenler.
+6. **v0.6 (bu sürüm):** baklava, beşgen ve uçurtma düzenleri.
+7. **Sırada:**
+   - Karışık şekilli düzenler (kare + üçgen, altıgen + üçgen) ve Penrose gibi periyodik olmayan döşemeler.
    - Tahta özellikleri (×2 hücreler, engeller, farklı tahta şekilleri) ve roguelite seviye yapısı.
    - Günlük meydan okuma ve kapanan bölgelerin küçük manzaralara dönüşmesi.
 
