@@ -9,3 +9,10 @@ npm run build      # dist/
 npm run sim        # botlarla denge simülasyonu
 npm run sim -- 60 - square   # 60 oyun, kare düzen (hex | square | tri)
 ```
+
+## Simge
+`public/` içindeki simgeler `scripts/icon/` ile üretiliyor:
+
+```bash
+cd scripts/icon && python3 make_icon.py . && node render_icons.cjs
+```
