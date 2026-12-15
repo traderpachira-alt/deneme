@@ -243,7 +243,7 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 }
 .layout-pick:hover { background: #282828; }
 .layout-pick:active { transform: scale(0.96); }
-.layout-pick canvas { width: 64px; height: 64px; display: block; margin-bottom: 6px; }
+.layout-pick canvas { width: 64px; height: 64px; flex: none; display: block; margin-bottom: 6px; }
 .layout-pick span { font-weight: 600; font-size: 15px; }
 .layout-pick em { font-style: normal; font-size: 11px; color: #888; line-height: 1.35; }
 .layout-pick.on { border-color: var(--accent); background: #232b18; }

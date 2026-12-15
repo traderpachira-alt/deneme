@@ -844,10 +844,18 @@ export function iconUnit(w: number, h: number, layout: Layout): number {
   return Math.min(w / b.w, h / b.h) * ICON_FILL;
 }
 
-/** Set up a small standalone canvas and work out where the layout's tile goes in it. */
-function iconCanvas(canvas: HTMLCanvasElement, layout: Layout) {
+/**
+ * Set up a small standalone canvas and work out where the layout's tile goes in it.
+ * With `size` (CSS px) the canvas gets that size outright instead of being measured: iOS Safari can measure a
+ * canvas in a freshly opened card before its CSS size applies (as the default 300×150), which squashes the tile.
+ */
+function iconCanvas(canvas: HTMLCanvasElement, layout: Layout, size?: number) {
   const dpr = Math.min(window.devicePixelRatio || 1, 3);
-  const rect = canvas.getBoundingClientRect();
+  if (size) {
+    canvas.style.width = `${size}px`;
+    canvas.style.height = `${size}px`;
+  }
+  const rect = size ? { width: size, height: size } : canvas.getBoundingClientRect();
   canvas.width = Math.round(rect.width * dpr);
   canvas.height = Math.round(rect.height * dpr);
   const ctx = canvas.getContext('2d')!;
@@ -860,8 +868,8 @@ function iconCanvas(canvas: HTMLCanvasElement, layout: Layout) {
 }
 
 /** Draw a tile into a small standalone canvas (the tray slots and the dragged copy). */
-export function drawTileIcon(canvas: HTMLCanvasElement, tile: Tile | null, layout: Layout): void {
-  const { ctx, dpr, s, shape, x, y } = iconCanvas(canvas, layout);
+export function drawTileIcon(canvas: HTMLCanvasElement, tile: Tile | null, layout: Layout, size?: number): void {
+  const { ctx, dpr, s, shape, x, y } = iconCanvas(canvas, layout, size);
   if (!tile) return;
   paintTile(ctx, x, y, shape, s, tile, null, null, dpr);
 }

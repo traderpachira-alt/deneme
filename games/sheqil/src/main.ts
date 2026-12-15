@@ -575,6 +575,7 @@ window.addEventListener(
 $('#btn-discard').addEventListener('click', discard);
 $('#btn-help').addEventListener('click', () => showHelp());
 /** A sample tile per layout, so the picker shows each shape in the game's colours. */
+const PICK_ICON = 64;
 const SAMPLE: Record<GridKind, Tile> = {
   hex: [0, 0, 1, 2, 2, 3],
   square: [0, 1, 2, 3],
@@ -618,7 +619,10 @@ function chooseLayout(launch: boolean): void {
   );
   modalBody.querySelectorAll<HTMLButtonElement>('.layout-pick').forEach((b) => {
     const k = b.dataset.kind as GridKind;
-    drawTileIcon(b.querySelector('canvas')!, SAMPLE[k], getLayout(k));
+    const cv = b.querySelector('canvas')!;
+    const draw = () => drawTileIcon(cv, SAMPLE[k], getLayout(k), PICK_ICON);
+    draw();
+    requestAnimationFrame(draw); // once more after the card has been laid out
     b.addEventListener('click', () => {
       pick = k;
       modalBody.querySelectorAll('.layout-pick').forEach((x) => x.classList.toggle('on', x === b));
