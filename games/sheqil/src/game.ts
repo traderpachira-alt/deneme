@@ -54,7 +54,7 @@ export interface Zone extends ZoneDef {
 
 export interface Special {
   kind: SpecialKind;
-  /** The tile a gold special carries; jokers and erasers have none. */
+  /** The tile a gold special carries; jokers have none. */
   tile: Tile | null;
 }
 
@@ -84,7 +84,6 @@ export interface PlaceResult {
   bonus: number;
   streak: number;
   questsDone: QuestDone[];
-  erased: boolean;
   unlockedZone: number | null;
   boardFull: boolean;
 }
@@ -342,27 +341,11 @@ export class Game {
     return t as Tile;
   }
 
-  /** A tile the eraser may remove: not part of any scored region, and not the last tile. */
-  canErase(k: string): boolean {
-    const c = this.cells.get(k);
-    return !!c?.tile && !c.scored.some(Boolean) && this.placedCount > 1 && !this.finished;
-  }
-
   /** Use special `idx` on cell k. Gold tiles use `rot` like normal tiles. */
   useSpecial(idx: number, k: string, rot: number): PlaceResult | null {
     const sp = this.specials[idx];
     const cell = this.cells.get(k);
     if (!sp || !cell || this.finished) return null;
-    if (sp.kind === 'eraser') {
-      if (!this.canErase(k)) return null;
-      this.specials.splice(idx, 1);
-      cell.tile = null;
-      cell.placedTurn = -1;
-      cell.gold = false;
-      cell.joker = false;
-      this.turn++;
-      return { regions: [], points: 0, bonus: 0, streak: this.streak, questsDone: [], erased: true, unlockedZone: null, boardFull: false };
-    }
     const tile = sp.kind === 'joker' ? this.jokerTileFor(k) : rotateTile(sp.tile!, rot);
     if (!tile || !this.canPlace(k, tile)) return null;
     this.specials.splice(idx, 1);
@@ -422,7 +405,7 @@ export class Game {
       }
     }
 
-    return { regions, points, bonus, streak: this.streak, questsDone, erased: false, unlockedZone, boardFull: this.isBoardFull() };
+    return { regions, points, bonus, streak: this.streak, questsDone, unlockedZone, boardFull: this.isBoardFull() };
   }
 
   private makeSpecial(kind: SpecialKind): Special {

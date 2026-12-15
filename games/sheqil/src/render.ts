@@ -40,16 +40,14 @@ export interface Ghost {
   k: string;
   rot: number;
   tile: Tile;
-  /** Special tiles: gold rim, or an eraser aimed at an existing tile. */
+  /** Gold special: drawn with a gold rim. */
   gold?: boolean;
-  erase?: boolean;
 }
 
 const BG = '#0b0b0b';
 const SLOT_EMPTY = '#232323';
 const ACCENT = '#b9dc72';
 const GOLD = '#f2c14e';
-const ERASE = '#ff5a5a';
 
 function easeOutBack(t: number): number {
   const c1 = 1.70158;
@@ -239,11 +237,11 @@ export class Renderer {
   }
 
   /** CSS size of the dragged tile's canvas, so it matches the tiles on the board. */
-  dragBox(): { w: number; h: number } {
+  dragBox(minUnit = 0): { w: number; h: number; unit: number } {
     const l = this.layout!;
-    const R = circumradius(l);
+    const unit = Math.max(circumradius(l) * this.size, minUnit);
     const b = iconBounds(l.icon);
-    return { w: (b.w * R * this.size) / ICON_FILL, h: (b.h * R * this.size) / ICON_FILL };
+    return { w: (b.w * unit) / ICON_FILL, h: (b.h * unit) / ICON_FILL, unit };
   }
 
   // ---- effect triggers ----
@@ -314,25 +312,6 @@ export class Renderer {
     this.popups.push({ x: p.x, y: p.y - 0.4, text, sub, color: ACCENT, t0: performance.now() + delayMs, big: true });
   }
 
-  /** Puff of dust where the eraser removed a tile. */
-  erased(k: string, colors: number[]): void {
-    const p = this.cell(k);
-    for (let i = 0; i < 40; i++) {
-      const a = Math.random() * Math.PI * 2;
-      const sp = (0.3 + Math.random() * 1.6) / 30;
-      this.particles.push({
-        x: p.x + Math.cos(a) * 0.4,
-        y: p.y + Math.sin(a) * 0.4,
-        vx: Math.cos(a) * sp,
-        vy: Math.sin(a) * sp - 0.6 / 30,
-        life: 0,
-        max: 30 + Math.random() * 25,
-        color: COLORS[colors[i % colors.length]].base,
-        size: (2 + Math.random() * 3) / 30,
-      });
-    }
-  }
-
   banner(text: string): void {
     this.banners.push({ text, t0: performance.now() });
   }
@@ -381,17 +360,6 @@ export class Renderer {
       const { x, y } = this.center(g.k);
       const cell = this.cell(g.k);
       const outline = () => roundedPolyPath(ctx, x, y, shapeOf(cell), this.size * tileScale(cell.inr), cell.inr);
-      if (g.erase) {
-        // eraser: mark the existing tile; the target turns red with a cross
-        outline();
-        ctx.fillStyle = hit ? 'rgba(255,90,90,0.55)' : `rgba(255,90,90,${0.1 + 0.08 * pulse})`;
-        ctx.fill();
-        ctx.lineWidth = hit ? 3 : 1.5;
-        ctx.strokeStyle = hit ? '#ffffff' : 'rgba(255,90,90,0.3)';
-        ctx.stroke();
-        if (hit) drawCross(ctx, x, y, this.size * Math.min(0.35, cell.inr * 0.45), '#ffffff');
-        continue;
-      }
       this.drawTile(g.k, g.tile, null, hit ? 1 : 0.3 + 0.1 * pulse, 1);
       if (g.gold) this.goldRim(g.k, 1, hit ? 1 : 0.4);
       if (!hit) continue;
@@ -586,19 +554,21 @@ export class Renderer {
       // just below the HUD panels, so banners never cover the missions
       const y = Math.max(H * 0.18, this.insets.top + 34) - (1 - Math.min(1, t / 0.15)) * 20;
       ctx.globalAlpha = a;
-      ctx.font = `800 ${Math.max(18, Math.min(34, W / 18))}px system-ui, sans-serif`;
+      const fs = Math.max(15, Math.min(30, W / 24));
+      ctx.font = `700 ${fs}px system-ui, sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      const tw = ctx.measureText(b.text).width;
+      const tw = Math.min(ctx.measureText(b.text).width, W - 64);
+      const bh = fs * 2;
       ctx.fillStyle = 'rgba(30,30,30,0.94)';
       ctx.beginPath();
-      ctx.roundRect(W / 2 - tw / 2 - 20, y - 26, tw + 40, 52, 26);
+      ctx.roundRect(W / 2 - tw / 2 - fs, y - bh / 2, tw + fs * 2, bh, bh / 2);
       ctx.fill();
       ctx.strokeStyle = 'rgba(185,220,114,0.6)';
       ctx.lineWidth = 1.5;
       ctx.stroke();
       ctx.fillStyle = ACCENT;
-      ctx.fillText(b.text, W / 2, y + 1);
+      ctx.fillText(b.text, W / 2, y + 1, W - 64);
     }
     ctx.globalAlpha = 1;
   }
@@ -750,6 +720,12 @@ function paintTile(
   ctx.restore();
 }
 
+/** Pixels per icon unit (tile circumradius) of an icon drawn into a w×h canvas. */
+export function iconUnit(w: number, h: number, layout: Layout): number {
+  const b = iconBounds(layout.icon);
+  return Math.min(w / b.w, h / b.h) * ICON_FILL;
+}
+
 /** Set up a small standalone canvas and work out where the layout's tile icon goes in it. */
 function iconCanvas(canvas: HTMLCanvasElement, layout: Layout) {
   const dpr = Math.min(window.devicePixelRatio || 1, 3);
@@ -775,20 +751,6 @@ export function drawTileIcon(canvas: HTMLCanvasElement, tile: Tile | null, layou
   paintTile(ctx, x, y, layout.icon, s, inr, tile, null, null, dpr);
 }
 
-function drawCross(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, color: string): void {
-  ctx.save();
-  ctx.strokeStyle = color;
-  ctx.lineWidth = Math.max(2, r * 0.28);
-  ctx.lineCap = 'round';
-  ctx.beginPath();
-  ctx.moveTo(x - r, y - r);
-  ctx.lineTo(x + r, y + r);
-  ctx.moveTo(x + r, y - r);
-  ctx.lineTo(x - r, y + r);
-  ctx.stroke();
-  ctx.restore();
-}
-
 /** Tray icon for a special tile. */
 export function drawSpecialIcon(canvas: HTMLCanvasElement, sp: Special, layout: Layout): void {
   const { ctx, dpr, s, inr, x, y } = iconCanvas(canvas, layout);
@@ -810,14 +772,6 @@ export function drawSpecialIcon(canvas: HTMLCanvasElement, sp: Special, layout: 
     ctx.lineWidth = 2;
     ctx.strokeStyle = '#0b0b0b';
     ctx.stroke();
-  } else if (sp.kind === 'eraser') {
-    roundedPolyPath(ctx, x, y, shape, s, inr);
-    ctx.fillStyle = '#2c2c2c';
-    ctx.fill();
-    ctx.lineWidth = 2;
-    ctx.strokeStyle = ERASE;
-    ctx.stroke();
-    drawCross(ctx, x, y, sym * 0.4, ERASE);
   } else if (sp.tile) {
     paintTile(ctx, x, y, shape, s, inr, sp.tile, null, null, dpr);
     roundedPolyPath(ctx, x, y, shape, s * 0.9, inr);

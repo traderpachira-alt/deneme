@@ -2,11 +2,10 @@
 import type { Rng } from './rng';
 import { COLORS } from './tiles';
 
-export type SpecialKind = 'joker' | 'eraser' | 'gold';
+export type SpecialKind = 'joker' | 'gold';
 
 export const SPECIAL_INFO: Record<SpecialKind, { name: string; desc: string }> = {
   joker: { name: 'Joker', desc: 'Sığdığı her boş yere oturur, renkleri komşularına uyar.' },
-  eraser: { name: 'Silgi', desc: 'Henüz puan almamış bir karoyu tahtadan kaldırır.' },
   gold: { name: 'Altın karo', desc: 'Normal bir karo, ama bulunduğu hücre bölgelerde 2 kat sayılır.' },
 };
 
@@ -31,7 +30,7 @@ export interface MoveEvent {
 
 const pick = <T>(rng: Rng, xs: readonly T[]): T => xs[Math.floor(rng() * xs.length)];
 const KINDS: QuestKind[] = ['colorSize', 'multi', 'streak', 'bigPoints', 'colorCount'];
-const REWARDS: SpecialKind[] = ['joker', 'eraser', 'gold'];
+const REWARDS: SpecialKind[] = ['joker', 'gold'];
 
 export function makeQuest(rng: Rng, id: number, avoid: QuestKind[]): Quest {
   const kinds = KINDS.filter((k) => !avoid.includes(k));

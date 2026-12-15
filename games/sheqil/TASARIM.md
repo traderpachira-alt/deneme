@@ -1,4 +1,4 @@
-# Sheqil: tasarım dokümanı (v0.4)
+# Sheqil: tasarım dokümanı (v0.5)
 
 Tessel'in karo eşleştirme fikrinden esinlenen ama kodu sıfırdan yazılmış bir bulmaca oyunu.
 Tessel'den kod, görsel ya da isim alınmadı.
@@ -70,7 +70,6 @@ Altıgen düzende:
 ### Özel karolar
 Görev ödülü olarak geliyor ve normal karo gibi sürükleniyor.
 - **Joker:** Her boş yere sığıyor. Renkleri komşularına uyuyor; boş kenarlar komşu renkleri uzatıyor. Hayalet, karonun oraya oturunca alacağı renkleri gösteriyor.
-- **Silgi:** Henüz puan almamış bir karoyu kaldırıyor. Sürüklerken kaldırılabilecek karolar kırmızımsı görünüyor. Kötü bir yerleştirmeyi düzeltmek ya da sıkışan bir deliği açmak için kullanılıyor.
 - **Altın karo:** Normal bir karo, altın çerçeveli. Bulunduğu hücre bölge puanında 2 kat sayılıyor.
 
 ## His ve geri bildirim
@@ -94,10 +93,16 @@ Görev ödülü olarak geliyor ve normal karo gibi sürükleniyor.
 
 ## Yol haritası
 1. **v0.1:** altıgen tahta, halkalar, sırayla açılma, puanlama, devam, değiştirme, geri bildirim efektleri.
-2. **v0.2:** zincir bonusları, görevler, özel karolar (joker, silgi, altın).
+2. **v0.2:** zincir bonusları, görevler, özel karolar (joker, altın; silgi v0.5'te kaldırıldı).
 3. **v0.3:** tahtanın sınırı bölge kapatmıyor.
-4. **v0.4 (bu sürüm):** kare ve üçgen tahta düzenleri, düzen başına rekor.
-5. **Sırada:**
+4. **v0.4:** kare ve üçgen tahta düzenleri, düzen başına rekor.
+5. **v0.5 (bu sürüm):** silgi kaldırıldı. Mobil arayüz baştan düzenlendi:
+   - Üst çubukta skor, yardım ve tek bir menü düğmesi. Ses, yeni oyun ve bitir menünün içinde. Dokunma alanları 44 px.
+   - Görevler eşit boyda üç kart, en fazla iki satır.
+   - Alt panelde üç eşit karo yuvası ve yanında uzun "Değiştir" düğmesi.
+   - Kartlar telefonda alttan açılan sayfa olarak geliyor, dışına dokununca kapanıyor.
+   - Karo tutulunca küçülmek yerine büyüyor (tepside hafif büyüme, sürüklenen kopya tepsidekinden %18 büyük).
+6. **Sırada:**
    - Belki baklava ya da karışık (kare + üçgen) düzenler.
    - Tahta özellikleri (×2 hücreler, engeller, farklı tahta şekilleri) ve roguelite seviye yapısı.
    - Günlük meydan okuma ve kapanan bölgelerin küçük manzaralara dönüşmesi.

@@ -2,7 +2,7 @@ import { sfx } from './audio';
 import { BIG_MULTIPLIER, BIG_REGION, CONTINUE_VALUE, DISCARD_COST, Game, MULTI_BONUS, STREAK_BONUS, UNLOCK_THRESHOLD, type PlaceResult } from './game';
 import { SPECIAL_INFO } from './quests';
 import { getLayout, LAYOUT_NAMES, type GridKind } from './grid';
-import { drawSpecialIcon, drawTileIcon, Renderer, type Ghost } from './render';
+import { drawSpecialIcon, drawTileIcon, iconUnit, Renderer, type Ghost } from './render';
 import { randomSeed } from './rng';
 import { COLORS, rotateTile, type Tile } from './tiles';
 
@@ -48,7 +48,11 @@ interface Drag {
   started: boolean;
   ghosts: Ghost[];
   target: Ghost | null;
+  /** Pixels per icon unit of the tray icon the drag started from. */
+  fromUnit: number;
 }
+/** The picked-up tile is drawn this much bigger than its tray icon. */
+const PICKUP_GROW = 1.18;
 let drag: Drag | null = null;
 const dragEl = $('#drag');
 const dragCanvas = dragEl.querySelector('canvas')!;
@@ -101,6 +105,8 @@ function refresh(): void {
 
 function refreshSpecials(): void {
   specialsEl.innerHTML = '';
+  // shown before drawing: icons in a hidden tray would be measured as 0×0
+  specialsEl.hidden = !game.specials.length;
   game.specials.forEach((sp, i) => {
     const b = document.createElement('button');
     b.className = 'special';
@@ -110,7 +116,6 @@ function refreshSpecials(): void {
     specialsEl.append(b);
     drawSpecialIcon(b.querySelector('canvas')!, sp, game.layout);
   });
-  specialsEl.hidden = !game.specials.length;
 }
 
 let shownQuestIds = '';
@@ -175,11 +180,6 @@ function computeGhosts(src: Source): Ghost[] {
   if (src.kind === 'special') {
     const sp = game.specials[src.i];
     if (!sp) return [];
-    if (sp.kind === 'eraser') {
-      return [...game.cells.values()]
-        .filter((c) => game.canErase(c.k))
-        .map((c) => ({ k: c.k, rot: 0, tile: c.tile!, erase: true }));
-    }
     if (sp.kind === 'joker') {
       const out: Ghost[] = [];
       for (const c of game.frontier()) {
@@ -242,16 +242,8 @@ function place(slot: number, k: string, rot: number): void {
 }
 
 function useSpecial(i: number, k: string, rot: number): void {
-  const before = game.cells.get(k)?.tile;
   const res = game.useSpecial(i, k, rot);
   if (!res) return;
-  if (res.erased && before) {
-    renderer.erased(k, before);
-    sfx.invalid();
-    renderer.frameShape(game);
-    refresh();
-    return;
-  }
   afterMove(res, k);
 }
 
@@ -304,16 +296,32 @@ function discard(): void {
 interface ModalButton {
   label: string;
   primary?: boolean;
+  /** SVG icon shown before the label (menu rows). */
+  icon?: string;
   action: () => void;
 }
 
-function showModal(html: string, buttons: ModalButton[]): void {
+interface ModalOptions {
+  /** Extra class on the card, e.g. 'menu'. */
+  cls?: string;
+  /** Tapping outside the card closes it (not for end-of-game cards). */
+  dismissible?: boolean;
+}
+
+let modalDismissible = false;
+const modalCard = modal.querySelector('.card') as HTMLElement;
+
+function showModal(html: string, buttons: ModalButton[], opts: ModalOptions = {}): void {
   busy = true;
+  cancelDrag();
+  modalDismissible = !!opts.dismissible;
+  modalCard.className = `card${opts.cls ? ` ${opts.cls}` : ''}`;
   modalBody.innerHTML = html;
   modalButtons.innerHTML = '';
   for (const b of buttons) {
     const el = document.createElement('button');
-    el.textContent = b.label;
+    if (b.icon) el.innerHTML = `${b.icon}<span>${b.label}</span>`;
+    else el.textContent = b.label;
     if (b.primary) el.className = 'primary';
     el.onclick = () => {
       closeModal();
@@ -322,37 +330,53 @@ function showModal(html: string, buttons: ModalButton[]): void {
     modalButtons.append(el);
   }
   modal.hidden = false;
-  (modalButtons.querySelector('.primary') as HTMLButtonElement | null)?.focus();
+  modalCard.scrollTop = 0;
+  (modalButtons.querySelector('.primary') as HTMLButtonElement | null)?.focus({ preventScroll: true });
 }
 
 function closeModal(): void {
   modal.hidden = true;
   busy = false;
 }
+modal.addEventListener('pointerdown', (e) => {
+  if (e.target === modal && modalDismissible) closeModal();
+});
 
 function showHelp(): void {
   localStorage.setItem('sheqil.seenHelp', '1');
   const swatches = COLORS.map((c) => `<span><i style="background:${c.base}"></i>${c.name}</span>`).join('');
+  const touch = matchMedia('(pointer: coarse)').matches;
+  const specials = Object.values(SPECIAL_INFO)
+    .map((x) => `<li><b>${x.name}:</b> ${x.desc.charAt(0).toLowerCase()}${x.desc.slice(1)}</li>`)
+    .join('');
   showModal(
-    `<h2>Sheqil nasıl oynanır?</h2>
+    `<h2>Nasıl oynanır?</h2>
+     <ol class="steps">
+       <li><b>Sürükle, bırak.</b> Alttaki karolardan birini tahtaya sürükle. Sığdığı yerler soluk görünür.</li>
+       <li><b>Kenarlar eşleşsin.</b> Değen kenarların rengi aynı olmalı.</li>
+       <li><b>Bölgeyi kapat.</b> Aynı renkli parçalar bölge olur. Bölgenin her kenarı başka bir karoya değince kapanır ve puan verir. Tahtanın sınırı kapatmaz.</li>
+     </ol>
+     <h3>Puan</h3>
+     <div class="chips"><span>Merkez <b>×3</b></span><span>Orta <b>×2</b></span><span>Dış <b>×1</b></span><span>${BIG_REGION}+ karo <b>×${BIG_MULTIPLIER}</b></span></div>
      <ul>
-       <li>Alttaki 3 karodan birini <b>sürükle</b>, tahtaya bırak. Tuttuğun karonun sığdığı yerler soluk hayalet olarak görünür. Değen kenarların renkleri <b>aynı olmalı</b>.</li>
-       <li>Aynı renkteki parçalar birleşip bölge oluşturur. Bölgenin her kenarı başka bir karoya değince <b>kapanır</b> ve puan verir. <b>Tahtanın dış sınırı kapatmaz:</b> sınıra değen bölge açık kalır.</li>
-       <li>Her karo bulunduğu halkanın değerini taşır: <b>merkez ×3</b>, <b>orta ×2</b>, <b>dış ×1</b>. ${BIG_REGION}+ karolu bölgeler <b>×${BIG_MULTIPLIER}</b> puan.</li>
-       <li>Halkalar sırayla açılır: içteki bölge %${Math.round(UNLOCK_THRESHOLD * 100)} dolunca bir dıştaki açılır.</li>
-       <li>Yeni oyunda tahta düzenini seçebilirsin: <b>altıgen</b> (6 kenar), <b>kare</b> (4) ya da <b>üçgen</b> (3). Her düzenin rekoru ayrı.</li>
-       <li>Tahta dolunca istersen <b>devam et</b>: yeni bir dış halka gelir ama değeri ×½.</li>
-       <li>"Değiştir" seçili karoyu atar (−${DISCARD_COST}). Hiçbir karo sığmıyorsa ücretsizdir.</li>
-       <li><b>Zincir:</b> tek karoyla birden fazla bölge kapatırsan her ek bölge +${MULTI_BONUS}. Art arda bölge kapatan her hamle seriyi büyütür: seri başına +${STREAK_BONUS}.</li>
-       <li><b>Görevler:</b> ekranda hep 3 görev var. Biten görev özel bir karo verir:
-         ${Object.values(SPECIAL_INFO).map((x) => `<b>${x.name}</b> (${x.desc.toLowerCase()})`).join(', ')}.
-         Özel karoları normal karo gibi sürükle.</li>
+       <li>Halkalar sırayla açılır: içteki %${Math.round(UNLOCK_THRESHOLD * 100)} dolunca dıştaki açılır.</li>
+       <li><b>Zincir:</b> tek karoyla ikinci bölge +${MULTI_BONUS}. Art arda kapanışlar seri yapar: +${STREAK_BONUS}/seri.</li>
+       <li>Tahta dolunca <b>devam</b> edebilirsin: yeni dış halka ×½ değerinde.</li>
+       <li><b>Değiştir</b> seçili karoyu atar (−${DISCARD_COST}). Hiçbir karo sığmıyorsa ücretsiz.</li>
      </ul>
+     <h3>Görevler</h3>
+     <p>Üstte hep 3 görev var. Biten görev özel bir karo verir:</p>
+     <ul>${specials}</ul>
+     <h3>Renkler</h3>
      <div class="swatches">${swatches}</div>
-     <label class="muted"><input type="checkbox" id="opt-patterns" ${renderer.patternsOn ? 'checked' : ''}/> Renk körü desenleri (dalga, ağaç, çizgi, nokta)</label>
-     <p class="muted">Döndürmek için karoya dokun/tıkla (sürüklerken R tuşu ya da fare tekerleği de olur).
-     Hayaletler o yere sığan yönde görünür: bıraktığında karo o yönde oturur.</p>`,
+     <label class="toggle"><input type="checkbox" id="opt-patterns" ${renderer.patternsOn ? 'checked' : ''}/> Renk körü desenleri</label>
+     <p class="muted">${
+       touch
+         ? 'Karoya dokunursan döner. Bıraktığında karo, sığdığı yöne kendiliğinden döner.'
+         : 'Karoya tıklayınca ya da R tuşu / fare tekerleğiyle döner. Bıraktığında karo sığdığı yöne kendiliğinden döner.'
+     } Yeni oyunda altıgen, kare ya da üçgen tahta seçebilirsin.</p>`,
     [{ label: 'Oyna', primary: true, action: () => {} }],
+    { dismissible: true },
   );
   $<HTMLInputElement>('#opt-patterns').addEventListener('change', (e) => {
     renderer.patternsOn = (e.target as HTMLInputElement).checked;
@@ -422,20 +446,31 @@ function startDrag(d: Drag): void {
     selected = d.src.i;
     refreshSlots();
   }
-  srcEl(d.src)?.classList.add('lifted');
+  const from = srcEl(d.src);
+  from?.classList.add('lifted');
   d.ghosts = computeGhosts(d.src);
+  // the floating tile starts at the tray icon's size and grows a little as it is picked up
+  const r = from?.querySelector('canvas')?.getBoundingClientRect();
+  d.fromUnit = r ? iconUnit(r.width, r.height, game.layout) : 0;
   dragEl.hidden = false;
   updateDrag();
+  const box = renderer.dragBox(d.fromUnit * PICKUP_GROW);
+  if (d.fromUnit) {
+    dragCanvas.animate([{ transform: `scale(${(d.fromUnit / box.unit).toFixed(3)})` }, { transform: 'scale(1)' }], {
+      duration: 240,
+      easing: 'cubic-bezier(.34,1.56,.64,1)',
+    });
+  }
 }
 
 function updateDrag(): void {
   if (!drag?.started) return;
+  // at least a little bigger than the tray icon, or the board's tile size when that is larger
+  const box = renderer.dragBox(drag.fromUnit * PICKUP_GROW);
   // on touch the tile floats above the finger so it stays visible
-  const lift = drag.touch ? renderer.size * 1.4 : 0;
+  const lift = drag.touch ? box.h * 0.75 : 0;
   const cx = drag.x;
   const cy = drag.y - lift;
-  // floating copy at the board's current zoom (the icon fills 92% of the box)
-  const box = renderer.dragBox();
   dragCanvas.style.width = `${box.w}px`;
   dragCanvas.style.height = `${box.h}px`;
   if (drag.src.kind === 'slot') drawTileIcon(dragCanvas, currentTile(), game.layout);
@@ -468,14 +503,15 @@ function endDrag(drop: boolean): void {
 function cancelDrag(): void {
   drag = null;
   dragEl.hidden = true;
-  document.querySelectorAll('.lifted').forEach((el) => el.classList.remove('lifted'));
+  document.querySelectorAll('.lifted, .pressed').forEach((el) => el.classList.remove('lifted', 'pressed'));
 }
 
 function beginPress(e: PointerEvent, el: HTMLElement, src: Source): void {
   if (busy || game.finished || drag || e.button > 0) return;
   e.preventDefault();
   el.setPointerCapture(e.pointerId);
-  drag = { src, pointerId: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, touch: e.pointerType !== 'mouse', started: false, ghosts: [], target: null };
+  drag = { src, pointerId: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, touch: e.pointerType !== 'mouse', started: false, ghosts: [], target: null, fromUnit: 0 };
+  el.classList.add('pressed');
 }
 
 slotEls.forEach((el, i) => el.addEventListener('pointerdown', (e) => beginPress(e, el, { kind: 'slot', i })));
@@ -518,7 +554,7 @@ function layoutIcon(k: GridKind): string {
   return `<svg viewBox="0 0 24 24" aria-hidden="true"><polygon points="${d}"/></svg>`;
 }
 
-$('#btn-new').addEventListener('click', () => {
+function askNewGame(): void {
   let pick = kind;
   showModal(
     `<h2>Yeni oyun</h2>
@@ -531,6 +567,7 @@ $('#btn-new').addEventListener('click', () => {
       { label: 'Vazgeç', action: () => {} },
       { label: 'Başla', primary: true, action: () => newGame(undefined, pick) },
     ],
+    { dismissible: true },
   );
   modalBody.querySelectorAll<HTMLButtonElement>('.layout-pick').forEach((b) =>
     b.addEventListener('click', () => {
@@ -538,29 +575,62 @@ $('#btn-new').addEventListener('click', () => {
       modalBody.querySelectorAll('.layout-pick').forEach((x) => x.classList.toggle('on', x === b));
     }),
   );
-});
-$('#btn-end').addEventListener('click', () => {
+}
+
+function askEnd(): void {
   if (game.finished) return finish();
-  showModal('<h2>Oyunu bitir?</h2><p>Şu anki skorun kaydedilir.</p>', [
-    { label: 'Vazgeç', action: () => {} },
-    { label: 'Bitir', primary: true, action: finish },
-  ]);
-});
+  showModal(
+    '<h2>Oyunu bitir?</h2><p>Şu anki skorun kaydedilir.</p>',
+    [
+      { label: 'Vazgeç', action: () => {} },
+      { label: 'Bitir', primary: true, action: finish },
+    ],
+    { dismissible: true },
+  );
+}
+
 const soundBtn = $('#btn-sound');
 const SPEAKER = '<path d="M4 9v6h4l5 4V5L8 9z"/>';
-const syncSound = () =>
-  (soundBtn.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${SPEAKER}${
+const soundIcon = () =>
+  `<svg viewBox="0 0 24 24" aria-hidden="true">${SPEAKER}${
     sfx.isMuted() ? '<path d="m17 9 5 6M22 9l-5 6"/>' : '<path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/>'
-  }</svg>`);
-soundBtn.addEventListener('click', () => {
+  }</svg>`;
+const syncSound = () => (soundBtn.innerHTML = soundIcon());
+function toggleSound(): void {
   sfx.toggle();
   syncSound();
-});
+}
+
+const ICON = {
+  help: $('#btn-help').innerHTML,
+  new: $('#btn-new').innerHTML,
+  end: $('#btn-end').innerHTML,
+};
+
+/** Phones: one menu button instead of four small icons; the menu opens as a sheet from the bottom. */
+function showMenu(): void {
+  showModal(
+    `<h2>Menü</h2><p class="muted">${LAYOUT_NAMES[kind]} tahta · rekor ${best()}</p>`,
+    [
+      { label: 'Nasıl oynanır', icon: ICON.help, action: showHelp },
+      { label: sfx.isMuted() ? 'Sesi aç' : 'Sesi kapat', icon: soundIcon(), action: toggleSound },
+      { label: 'Yeni oyun', icon: ICON.new, action: askNewGame },
+      { label: 'Oyunu bitir', icon: ICON.end, action: askEnd },
+    ],
+    { cls: 'menu', dismissible: true },
+  );
+}
+
+$('#btn-new').addEventListener('click', askNewGame);
+$('#btn-end').addEventListener('click', askEnd);
+$('#btn-menu').addEventListener('click', showMenu);
+soundBtn.addEventListener('click', toggleSound);
 syncSound();
 
 window.addEventListener('keydown', (e) => {
   if (busy) {
-    if (e.key === 'Escape' || e.key === 'Enter') (modalButtons.querySelector('.primary') as HTMLButtonElement | null)?.click();
+    if (e.key === 'Escape' && modalDismissible) closeModal();
+    else if (e.key === 'Escape' || e.key === 'Enter') (modalButtons.querySelector('.primary') as HTMLButtonElement | null)?.click();
     return;
   }
   if (e.key >= '1' && e.key <= '3') select(Number(e.key) - 1);
@@ -578,7 +648,7 @@ function updateInsets(): void {
   const h = document.querySelector('.hud')!.getBoundingClientRect();
   const portrait = st.height > st.width;
   renderer.insets = portrait
-    ? { top: Math.max(q.bottom, h.bottom) - st.top + 8, right: 0, bottom: 28, left: 0 }
+    ? { top: Math.max(q.bottom, h.bottom) - st.top + 8, right: 0, bottom: 44, left: 0 }
     : { top: 0, right: st.right - q.left + 8, bottom: 28, left: h.right - st.left + 8 };
   renderer.frameShape(game);
 }
@@ -586,6 +656,7 @@ function updateInsets(): void {
 // The board re-lays itself out every frame if needed; slot icons and insets follow size changes here.
 const relayout = () => {
   refreshSlots();
+  refreshSpecials();
   updateInsets();
 };
 window.addEventListener('resize', relayout);
