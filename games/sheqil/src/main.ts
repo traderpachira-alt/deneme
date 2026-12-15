@@ -49,6 +49,9 @@ interface Drag {
   target: Ghost | null;
   /** Pixels per icon unit of the tray icon the drag started from. */
   fromUnit: number;
+  /** Centre of the floating tile (client px); on touch it floats above the finger. */
+  cx: number;
+  cy: number;
 }
 /** The picked-up tile is drawn this much bigger than its tray icon. */
 const PICKUP_GROW = 1.18;
@@ -349,7 +352,7 @@ modal.addEventListener('pointerdown', (e) => {
   if (e.target === modal && modalDismissible) closeModal();
 });
 
-function showHelp(): void {
+function showHelp(then?: () => void): void {
   localStorage.setItem('sheqil.seenHelp', '1');
   const swatches = COLORS.map((c) => `<span><i style="background:${c.base}"></i>${c.name}</span>`).join('');
   const touch = matchMedia('(pointer: coarse)').matches;
@@ -382,8 +385,8 @@ function showHelp(): void {
          ? 'Karoya dokunursan döner. Bıraktığında karo, sığdığı yöne kendiliğinden döner.'
          : 'Karoya tıklayınca ya da R tuşu / fare tekerleğiyle döner. Bıraktığında karo sığdığı yöne kendiliğinden döner.'
      } Yeni oyunda altı tahta düzeninden birini seçebilirsin: altıgen, kare, üçgen, baklava, beşgen, uçurtma. Baklava sadece ters dönebilir; beşgen ve uçurtma hiç dönmez, karo bıraktığın hücreye göre oturur.</p>`,
-    [{ label: 'Oyna', primary: true, action: () => {} }],
-    { dismissible: true },
+    [{ label: 'Oyna', primary: true, action: () => then?.() }],
+    { dismissible: !then },
   );
   $<HTMLInputElement>('#opt-patterns').addEventListener('change', (e) => {
     renderer.patternsOn = (e.target as HTMLInputElement).checked;
@@ -478,6 +481,8 @@ function updateDrag(): void {
   const lift = drag.touch ? box.h * 0.75 : 0;
   const cx = drag.x;
   const cy = drag.y - lift;
+  drag.cx = cx;
+  drag.cy = cy;
   dragCanvas.style.width = `${box.w}px`;
   dragCanvas.style.height = `${box.h}px`;
   if (drag.src.kind === 'slot') drawTileIcon(dragCanvas, currentTile(), game.layout);
@@ -502,9 +507,28 @@ function endDrag(drop: boolean): void {
     }
     return;
   }
-  if (!drop || !d.target) return;
+  if (!drop) return;
+  if (!d.target) return explainDrop(d);
   if (d.src.kind === 'slot') place(d.src.i, d.target.k, d.target.rot);
   else useSpecial(d.src.i, d.target.k, d.target.rot);
+}
+
+/** The tile was let go over a spot where it does not fit: say why. */
+function explainDrop(d: Drag): void {
+  const k = renderer.cellNear(game, d.cx, d.cy);
+  if (!k) return;
+  const sp = d.src.kind === 'special' ? game.specials[d.src.i] : null;
+  const raw = d.src.kind === 'slot' ? game.slots[d.src.i] : sp?.kind === 'gold' ? sp.tile : null;
+  const why = game.whyNot(k, raw);
+  if (!why || why.reason === 'filled') return;
+  sfx.invalid();
+  renderer.reject(k, why.bad);
+  if (why.reason === 'locked') {
+    const z = game.nextLockedZone();
+    const inner = z ? game.zones[z.idx - 1] : null;
+    renderer.banner(inner ? `Bu halka kapalı: önce ${game.unlockNeed(inner)} karo daha` : 'Bu halka henüz kapalı');
+  } else if (why.reason === 'apart') renderer.banner('Karo, tahtadaki bir karoya değmeli');
+  else renderer.banner('Kırmızı kenarların rengi uymuyor');
 }
 
 function cancelDrag(): void {
@@ -517,7 +541,7 @@ function beginPress(e: PointerEvent, el: HTMLElement, src: Source): void {
   if (busy || game.finished || drag || e.button > 0) return;
   e.preventDefault();
   el.setPointerCapture(e.pointerId);
-  drag = { src, pointerId: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, touch: e.pointerType !== 'mouse', started: false, ghosts: [], target: null, fromUnit: 0 };
+  drag = { src, pointerId: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, touch: e.pointerType !== 'mouse', started: false, ghosts: [], target: null, fromUnit: 0, cx: e.clientX, cy: e.clientY };
   el.classList.add('pressed');
 }
 
@@ -549,18 +573,16 @@ window.addEventListener(
 );
 
 $('#btn-discard').addEventListener('click', discard);
-$('#btn-help').addEventListener('click', showHelp);
-/** Small outline of a layout's tile, for the picker. */
-function layoutIcon(k: GridKind): string {
-  const pts = getLayout(k).shape;
-  const xs = pts.map((p) => p.x);
-  const ys = pts.map((p) => p.y);
-  const cx = (Math.min(...xs) + Math.max(...xs)) / 2;
-  const cy = (Math.min(...ys) + Math.max(...ys)) / 2;
-  const sc = 20 / Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
-  const d = pts.map((p) => `${(12 + (p.x - cx) * sc).toFixed(1)},${(12 + (p.y - cy) * sc).toFixed(1)}`).join(' ');
-  return `<svg viewBox="0 0 24 24" aria-hidden="true"><polygon points="${d}"/></svg>`;
-}
+$('#btn-help').addEventListener('click', () => showHelp());
+/** A sample tile per layout, so the picker shows each shape in the game's colours. */
+const SAMPLE: Record<GridKind, Tile> = {
+  hex: [0, 0, 1, 2, 2, 3],
+  square: [0, 1, 2, 3],
+  tri: [0, 2, 1],
+  rhomb: [3, 2, 0, 1],
+  cairo: [1, 0, 2, 3, 2],
+  kite: [2, 0, 1, 3],
+};
 
 /** "6 kenar", plus how the tile can turn when it cannot turn freely. */
 function turnText(k: GridKind): string {
@@ -569,27 +591,46 @@ function turnText(k: GridKind): string {
   return `${l.edges} kenar${r === 1 ? ' · dönmez' : r < l.edges ? ` · ${r} yön` : ''}`;
 }
 
-function askNewGame(): void {
+/**
+ * Pick a board layout. At launch a tap on a shape starts right away; from the menu it asks to confirm,
+ * because the running game is lost.
+ */
+function chooseLayout(launch: boolean): void {
   let pick = kind;
+  const cards = GRID_KINDS.map(
+    (k) => `<button type="button" class="layout-pick${k === kind ? ' on' : ''}" data-kind="${k}">
+      <canvas></canvas><span>${LAYOUT_NAMES[k]}</span><em>${turnText(k)}</em><em>rekor ${Number(localStorage.getItem(k === 'hex' ? 'sheqil.best' : `sheqil.best.${k}`) ?? 0)}</em></button>`,
+  ).join('');
   showModal(
-    `<h2>Yeni oyun</h2>
-     <p class="muted">Tahta düzenini seç. Her düzenin rekoru ayrı tutulur.</p>
-     <div class="layouts">${GRID_KINDS.map(
-       (k) => `<button type="button" class="layout-pick${k === kind ? ' on' : ''}" data-kind="${k}">${layoutIcon(k)}<span>${LAYOUT_NAMES[k]}</span><em>${turnText(k)}</em><em>rekor ${Number(localStorage.getItem(k === 'hex' ? 'sheqil.best' : `sheqil.best.${k}`) ?? 0)}</em></button>`,
-     ).join('')}</div>
-     <p class="muted">Şu anki oyun kaybolacak.</p>`,
-    [
-      { label: 'Vazgeç', action: () => {} },
-      { label: 'Başla', primary: true, action: () => newGame(undefined, pick) },
-    ],
-    { dismissible: true },
+    launch
+      ? `<h2>Hangi şekille oynamak istersin?</h2>
+         <div class="layouts">${cards}</div>
+         <p class="muted">Sonra menüdeki "Yeni oyun"dan değiştirebilirsin. Her şeklin rekoru ayrı tutulur.</p>`
+      : `<h2>Yeni oyun</h2>
+         <p class="muted">Tahta düzenini seç. Her düzenin rekoru ayrı tutulur.</p>
+         <div class="layouts">${cards}</div>
+         <p class="muted">Şu anki oyun kaybolacak.</p>`,
+    launch
+      ? []
+      : [
+          { label: 'Vazgeç', action: () => {} },
+          { label: 'Başla', primary: true, action: () => newGame(undefined, pick) },
+        ],
+    { cls: 'picker', dismissible: !launch },
   );
-  modalBody.querySelectorAll<HTMLButtonElement>('.layout-pick').forEach((b) =>
+  modalBody.querySelectorAll<HTMLButtonElement>('.layout-pick').forEach((b) => {
+    const k = b.dataset.kind as GridKind;
+    drawTileIcon(b.querySelector('canvas')!, SAMPLE[k], getLayout(k));
     b.addEventListener('click', () => {
-      pick = b.dataset.kind as GridKind;
+      pick = k;
       modalBody.querySelectorAll('.layout-pick').forEach((x) => x.classList.toggle('on', x === b));
-    }),
-  );
+      if (launch) {
+        closeModal();
+        // a shared link's seed is kept; the layout is the one just picked
+        if (pick !== kind) newGame(game.seed, pick);
+      }
+    });
+  });
 }
 
 function askEnd(): void {
@@ -627,16 +668,16 @@ function showMenu(): void {
   showModal(
     `<h2>Menü</h2><p class="muted">${LAYOUT_NAMES[kind]} tahta · rekor ${best()}</p>`,
     [
-      { label: 'Nasıl oynanır', icon: ICON.help, action: showHelp },
+      { label: 'Nasıl oynanır', icon: ICON.help, action: () => showHelp() },
       { label: sfx.isMuted() ? 'Sesi aç' : 'Sesi kapat', icon: soundIcon(), action: toggleSound },
-      { label: 'Yeni oyun', icon: ICON.new, action: askNewGame },
+      { label: 'Yeni oyun', icon: ICON.new, action: () => chooseLayout(false) },
       { label: 'Oyunu bitir', icon: ICON.end, action: askEnd },
     ],
     { cls: 'menu', dismissible: true },
   );
 }
 
-$('#btn-new').addEventListener('click', askNewGame);
+$('#btn-new').addEventListener('click', () => chooseLayout(false));
 $('#btn-end').addEventListener('click', askEnd);
 $('#btn-menu').addEventListener('click', showMenu);
 soundBtn.addEventListener('click', toggleSound);
@@ -685,7 +726,10 @@ const params = new URLSearchParams(location.search);
 const urlGrid = params.get('grid');
 const savedGrid = localStorage.getItem('sheqil.grid');
 newGame(params.get('seed') || undefined, isKind(urlGrid) ? urlGrid : isKind(savedGrid) ? savedGrid : 'hex');
-if (!localStorage.getItem('sheqil.seenHelp')) showHelp();
+// Every launch asks for the shape (a link's ?grid= is preselected). First visit: the rules first.
+const askShape = () => chooseLayout(true);
+if (!localStorage.getItem('sheqil.seenHelp')) showHelp(askShape);
+else askShape();
 
 function frame(): void {
   renderer.draw(game, drag?.started ? drag.ghosts : [], drag?.target?.k ?? null);

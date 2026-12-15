@@ -266,6 +266,30 @@ export class Game {
     return out;
   }
 
+  /**
+   * Why `raw` cannot go on cell k, for feedback when a tile is dropped on the wrong spot.
+   * `bad`: the edges whose colour clashes with the neighbour, for the allowed turn with the fewest clashes.
+   */
+  whyNot(k: string, raw: Tile | null): { reason: 'filled' | 'locked' | 'apart' | 'colors'; bad: number[] } | null {
+    const cell = this.cells.get(k);
+    if (!cell) return null;
+    if (cell.tile) return { reason: 'filled', bad: [] };
+    if (!this.zones[cell.zone].unlocked) return { reason: 'locked', bad: [] };
+    const cons = this.constraints(cell);
+    if (cons.every((c) => c === null)) return { reason: 'apart', bad: [] };
+    let bad: number[] = [];
+    if (raw) {
+      let best: number[] | null = null;
+      for (const rot of this.layout.rotations) {
+        const t = rotateTile(raw, rot);
+        const b = cons.flatMap((c, e) => (c !== null && c !== t[e] ? [e] : []));
+        if (!best || b.length < best.length) best = b;
+      }
+      bad = best ?? [];
+    }
+    return { reason: 'colors', bad };
+  }
+
   /** Cells where a tile could go at all (empty, open, touching the board). */
   frontier(): Cell[] {
     const out: Cell[] = [];

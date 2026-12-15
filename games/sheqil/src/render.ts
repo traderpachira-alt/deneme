@@ -30,6 +30,13 @@ interface Flash {
   t0: number;
 }
 
+/** A drop that did not fit: the cell, and its edges whose colours clash. */
+interface Reject {
+  k: string;
+  bad: number[];
+  t0: number;
+}
+
 interface Banner {
   text: string;
   t0: number;
@@ -120,6 +127,7 @@ export class Renderer {
   private popups: Popup[] = [];
   private flashes: Flash[] = [];
   private banners: Banner[] = [];
+  private rejects: Reject[] = [];
   private shake = { mag: 0, t0: 0 };
   private placedAt = new Map<string, number>();
   /** Frame time, set at the start of every draw. */
@@ -312,6 +320,67 @@ export class Renderer {
     this.popups.push({ x: p.x, y: p.y - 0.4, text, sub, color: ACCENT, t0: performance.now() + delayMs, big: true });
   }
 
+  /** Show why a dropped tile did not fit: the cell outlined in red, clashing edges drawn thick. */
+  reject(k: string, bad: number[]): void {
+    this.rejects = [{ k, bad, t0: performance.now() }];
+    this.shake = { mag: 4, t0: performance.now() };
+  }
+
+  /** The cell whose centre is nearest to a screen point (client px), if the point is on or next to it. */
+  cellNear(game: Game, clientX: number, clientY: number): string | null {
+    const rect = this.canvas.getBoundingClientRect();
+    const x = clientX - rect.left;
+    const y = clientY - rect.top;
+    let best: string | null = null;
+    let bestD = this.size * reach(game.layout.shape);
+    for (const c of game.cells.values()) {
+      const p = this.toScreen(c.g.x, c.g.y);
+      const d = Math.hypot(p.x - x, p.y - y);
+      if (d < bestD) {
+        bestD = d;
+        best = c.k;
+      }
+    }
+    return best;
+  }
+
+  private drawRejects(): void {
+    const ctx = this.ctx;
+    this.rejects = this.rejects.filter((r) => this.now - r.t0 < 1400);
+    for (const r of this.rejects) {
+      const t = (this.now - r.t0) / 1400;
+      const a = t < 0.7 ? 1 : 1 - (t - 0.7) / 0.3;
+      const g = this.cell(r.k);
+      const { x, y } = this.center(r.k);
+      ctx.save();
+      ctx.globalAlpha = a;
+      roundedPolyPath(ctx, x, y, tileOf(g), this.size);
+      ctx.fillStyle = 'rgba(255,90,90,0.12)';
+      ctx.fill();
+      ctx.setLineDash([5, 5]);
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = 'rgba(255,120,120,0.7)';
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.lineCap = 'round';
+      ctx.lineWidth = Math.max(4, this.size * 0.12);
+      ctx.strokeStyle = '#ff5a5a';
+      const n = g.poly.length;
+      for (const e of r.bad) {
+        const p = this.toScreen(g.poly[e].x, g.poly[e].y);
+        const q = this.toScreen(g.poly[(e + 1) % n].x, g.poly[(e + 1) % n].y);
+        // a little shorter than the edge, so neighbouring clashes read as separate marks
+        const ix = (q.x - p.x) * 0.12;
+        const iy = (q.y - p.y) * 0.12;
+        ctx.beginPath();
+        ctx.moveTo(p.x + ix, p.y + iy);
+        ctx.lineTo(q.x - ix, q.y - iy);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+  }
+
   banner(text: string): void {
     this.banners.push({ text, t0: performance.now() });
   }
@@ -345,6 +414,7 @@ export class Renderer {
     }
     this.drawFlashes(game);
     this.drawGhosts(ghosts, target);
+    this.drawRejects();
     this.drawParticles();
     this.drawPopups();
     ctx.restore();

@@ -232,15 +232,21 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 .special canvas { transition: transform 0.18s ease-out, opacity 0.15s; }
 .special.lifted canvas { opacity: 0.15; }
 
-/* layout picker (new-game card) */
+/* layout picker: the six shapes as coloured tiles */
 .layouts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 12px 0; }
-.layout-pick { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 12px 6px; border-radius: 12px;
-  background: #222; border: 1.5px solid #2e2e2e; color: #ddd; font: inherit; cursor: pointer; }
-.layout-pick svg { width: 40px; height: 40px; fill: #3a3a3a; stroke: #8a8a8a; stroke-width: 1.2; stroke-linejoin: round; }
-.layout-pick span { font-weight: 600; }
-.layout-pick em { font-style: normal; font-size: 11px; color: #888; }
-.layout-pick.on { border-color: #7fa83a; background: #232b18; }
-.layout-pick.on svg { fill: #7fa83a; stroke: #b9dc72; }
+.layout-pick {
+  display: flex; flex-direction: column; align-items: center; gap: 2px;
+  padding: 12px 4px 10px; border-radius: 14px;
+  background: #222; border: 2px solid transparent; color: #ddd; cursor: pointer;
+  transition: transform 0.12s, border-color 0.15s, background 0.15s;
+}
+.layout-pick:hover { background: #282828; }
+.layout-pick:active { transform: scale(0.96); }
+.layout-pick canvas { width: 64px; height: 64px; display: block; margin-bottom: 6px; }
+.layout-pick span { font-weight: 600; font-size: 15px; }
+.layout-pick em { font-style: normal; font-size: 11px; color: #888; line-height: 1.35; }
+.layout-pick.on { border-color: var(--accent); background: #232b18; }
+.card.picker h2 { margin-bottom: 4px; }
 
 /* Menu rows (phones) */
 .card.menu .buttons { flex-direction: column; gap: 6px; margin-top: 10px; }

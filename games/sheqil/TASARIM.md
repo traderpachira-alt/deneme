@@ -1,4 +1,4 @@
-# Sheqil: tasarım dokümanı (v0.6)
+# Sheqil: tasarım dokümanı (v0.7)
 
 Tessel'in karo eşleştirme fikrinden esinlenen ama kodu sıfırdan yazılmış bir bulmaca oyunu.
 Tessel'den kod, görsel ya da isim alınmadı.
@@ -110,8 +110,11 @@ Görev ödülü olarak geliyor ve normal karo gibi sürükleniyor.
    - Alt panelde üç eşit karo yuvası ve yanında uzun "Değiştir" düğmesi.
    - Kartlar telefonda alttan açılan sayfa olarak geliyor, dışına dokununca kapanıyor.
    - Karo tutulunca küçülmek yerine büyüyor (tepside hafif büyüme, sürüklenen kopya tepsidekinden %18 büyük).
-6. **v0.6 (bu sürüm):** baklava, beşgen ve uçurtma düzenleri.
-7. **Sırada:**
+6. **v0.6:** baklava, beşgen ve uçurtma düzenleri.
+7. **v0.7 (bu sürüm):**
+   - Her açılışta şekil seçimi (ilk ziyarette önce kurallar). Seçim ekranında şekiller oyunun renkleriyle dolu karolar.
+   - Karo uymayan bir yere bırakılınca nedeni gösteriliyor: hücre kırmızı çerçeveyle işaretleniyor, rengi uyuşmayan kenarlar kalın kırmızı çiziliyor ve kısa bir açıklama çıkıyor (renk uymuyor / halka kapalı / karoya değmiyor).
+8. **Sırada:**
    - Karışık şekilli düzenler (kare + üçgen, altıgen + üçgen) ve Penrose gibi periyodik olmayan döşemeler.
    - Tahta özellikleri (×2 hücreler, engeller, farklı tahta şekilleri) ve roguelite seviye yapısı.
    - Günlük meydan okuma ve kapanan bölgelerin küçük manzaralara dönüşmesi.
