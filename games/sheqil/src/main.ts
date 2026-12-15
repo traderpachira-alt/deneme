@@ -60,6 +60,7 @@ function newGame(seed = randomSeed()): void {
   cancelDrag();
   shownScore = 0;
   renderer.resize(game);
+  renderer.resetCamera(game);
   refresh();
 }
 
@@ -174,6 +175,7 @@ function place(slot: number, q: number, r: number, rot: number): void {
     }, 250);
   }
   if (game.score > best()) localStorage.setItem(BEST_KEY, String(game.score));
+  renderer.frameShape(game);
   refresh();
   if (res.boardFull) setTimeout(boardFull, 1100);
 }
@@ -290,9 +292,6 @@ function startDrag(d: Drag): void {
   refreshSlots();
   slotEls[d.slot].classList.add('lifted');
   d.ghosts = computeGhosts(d.slot);
-  // floating copy at board scale (drawTileIcon fills 92% of the box)
-  dragCanvas.style.width = `${(Math.sqrt(3) * renderer.size) / 0.92}px`;
-  dragCanvas.style.height = `${(2 * renderer.size) / 0.92}px`;
   dragEl.hidden = false;
   updateDrag();
 }
@@ -303,6 +302,9 @@ function updateDrag(): void {
   const lift = drag.touch ? renderer.size * 1.4 : 0;
   const cx = drag.x;
   const cy = drag.y - lift;
+  // floating copy at the board's current zoom (drawTileIcon fills 92% of the box)
+  dragCanvas.style.width = `${(Math.sqrt(3) * renderer.size) / 0.92}px`;
+  dragCanvas.style.height = `${(2 * renderer.size) / 0.92}px`;
   drawTileIcon(dragCanvas, currentTile());
   dragEl.style.transform = `translate(${cx}px, ${cy}px) translate(-50%, -50%)`;
   const t = renderer.snapTarget(drag.ghosts, cx, cy);
@@ -349,7 +351,9 @@ window.addEventListener('pointerup', (e) => {
 window.addEventListener('pointercancel', (e) => {
   if (drag && e.pointerId === drag.pointerId) endDrag(false);
 });
-canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+// No long-press menus, text selection or image lookup inside the game.
+document.addEventListener('contextmenu', (e) => e.preventDefault());
+document.addEventListener('selectstart', (e) => e.preventDefault());
 window.addEventListener(
   'wheel',
   (e) => {
@@ -360,7 +364,6 @@ window.addEventListener(
   { passive: false },
 );
 
-$('#btn-rotate').addEventListener('click', () => !busy && rotate(1));
 $('#btn-discard').addEventListener('click', discard);
 $('#btn-help').addEventListener('click', showHelp);
 $('#btn-new').addEventListener('click', () =>
@@ -416,4 +419,4 @@ function frame(): void {
 requestAnimationFrame(frame);
 
 // For automated tests and the console.
-(window as unknown as { sheqil: unknown }).sheqil = { get game() { return game; }, place: (slot: number, q: number, r: number, rot: number) => place(slot, q, r, rot) };
+(window as unknown as { sheqil: unknown }).sheqil = { get game() { return game; }, place: (slot: number, q: number, r: number, rot: number) => place(slot, q, r, rot), screen: (q: number, r: number) => { const b = canvas.getBoundingClientRect(); const p = renderer.center(q, r); return { x: b.left + p.x, y: b.top + p.y, size: renderer.size }; } };

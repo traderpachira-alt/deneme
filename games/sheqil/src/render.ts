@@ -1,4 +1,4 @@
-import { corner, DIRS, hexToPixel, pixelToHex, SQRT3, type Hex } from './hex';
+import { corner, DIRS, hexToPixel, SQRT3 } from './hex';
 import type { Cell, Game, Region } from './game';
 import { COLORS, type Tile } from './tiles';
 
@@ -101,9 +101,13 @@ export class Renderer {
   readonly canvas: HTMLCanvasElement;
   private ctx: CanvasRenderingContext2D;
   private dpr = 1;
+  /** Hex radius in CSS pixels (current camera zoom). */
   size = 30;
-  cx = 0;
-  cy = 0;
+  /** Camera: world point (hex units, radius 1) shown at the canvas centre, and zoom. Eased towards `camTarget`. */
+  private cam = { wx: 0, wy: 0, size: 0 };
+  private camTarget = { wx: 0, wy: 0, size: 30 };
+  private patternSize = 0;
+  private lastFrame = 0;
   private patterns: (CanvasPattern | null)[] = [];
   private particles: Particle[] = [];
   private popups: Popup[] = [];
@@ -137,23 +141,81 @@ export class Renderer {
     this.laidOut = { w: this.canvas.clientWidth, h: this.canvas.clientHeight, dpr: this.dpr, ring: game.maxRing };
     this.canvas.width = Math.round(rect.width * this.dpr);
     this.canvas.height = Math.round(rect.height * this.dpr);
-    const R = game.maxRing + 0.75; // room for the zone badges
-    const w = rect.width - 16;
-    const h = rect.height - 16;
-    this.size = Math.max(8, Math.min(w / (SQRT3 * (2 * R + 1)), h / (3 * R + 2)));
-    this.cx = rect.width / 2;
-    this.cy = rect.height / 2;
-    this.patterns = makePatterns(this.ctx, (this.size * this.dpr) / 34);
+    this.frameShape(game);
+    this.patternSize = 0;
+  }
+
+  /** Snap the camera to its target (new game). */
+  resetCamera(game: Game): void {
+    this.frameShape(game);
+    this.cam = { ...this.camTarget };
+    this.size = this.cam.size;
+  }
+
+  /**
+   * Camera target: frame the placed tiles plus every empty cell next to them (where the next tile can go).
+   * The game starts close on the centre tile and zooms out slowly as the shape grows.
+   */
+  frameShape(game: Game): void {
+    const W = this.canvas.clientWidth;
+    const H = this.canvas.clientHeight;
+    if (!W || !H) return;
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    const add = (q: number, r: number) => {
+      const p = hexToPixel(q, r, 1);
+      minX = Math.min(minX, p.x);
+      maxX = Math.max(maxX, p.x);
+      minY = Math.min(minY, p.y);
+      maxY = Math.max(maxY, p.y);
+    };
+    for (const c of game.cells.values()) {
+      if (!c.tile) continue;
+      add(c.q, c.r);
+      for (const d of DIRS) if (game.cellAt(c.q + d.q, c.r + d.r)) add(c.q + d.q, c.r + d.r);
+    }
+    if (minX === Infinity) add(0, 0);
+    const pad = 0.45;
+    const bw = maxX - minX + SQRT3 + 2 * pad;
+    const bh = maxY - minY + 2 + 2 * pad;
+    const maxSize = Math.min(100, Math.min(W, H) / 4);
+    this.camTarget = {
+      wx: (minX + maxX) / 2,
+      wy: (minY + maxY) / 2,
+      size: Math.max(8, Math.min(maxSize, W / bw, H / bh)),
+    };
+  }
+
+  /** Ease the camera towards its target; time-based so it feels the same at any frame rate. */
+  private stepCamera(): void {
+    const dt = Math.min(100, this.now - (this.lastFrame || this.now));
+    this.lastFrame = this.now;
+    if (!this.cam.size) this.cam = { ...this.camTarget };
+    const k = 1 - Math.exp(-dt / 320);
+    this.cam.wx += (this.camTarget.wx - this.cam.wx) * k;
+    this.cam.wy += (this.camTarget.wy - this.cam.wy) * k;
+    this.cam.size += (this.camTarget.size - this.cam.size) * k;
+    this.size = this.cam.size;
+    // patterns are drawn at board scale; rebuild them when the zoom has changed noticeably
+    if (!this.patternSize || Math.abs(this.size / this.patternSize - 1) > 0.12) {
+      this.patternSize = this.size;
+      this.patterns = makePatterns(this.ctx, (this.size * this.dpr) / 34);
+    }
+  }
+
+  /** Screen position (CSS px within the canvas) of a world point. */
+  private toScreen(wx: number, wy: number): { x: number; y: number } {
+    return {
+      x: this.canvas.clientWidth / 2 + (wx - this.cam.wx) * this.size,
+      y: this.canvas.clientHeight / 2 + (wy - this.cam.wy) * this.size,
+    };
   }
 
   center(q: number, r: number): { x: number; y: number } {
-    const p = hexToPixel(q, r, this.size);
-    return { x: this.cx + p.x, y: this.cy + p.y };
-  }
-
-  hexAt(clientX: number, clientY: number): Hex {
-    const rect = this.canvas.getBoundingClientRect();
-    return pixelToHex(clientX - rect.left - this.cx, clientY - rect.top - this.cy, this.size);
+    const p = hexToPixel(q, r, 1);
+    return this.toScreen(p.x, p.y);
   }
 
   // ---- effect triggers ----
@@ -168,7 +230,7 @@ export class Renderer {
     let sx = 0;
     let sy = 0;
     for (const [k, w] of region.wedges) {
-      const p = this.wedgeCentroid(game.cells.get(k)!, w);
+      const p = wedgeWorld(game.cells.get(k)!, w);
       sx += p.x;
       sy += p.y;
     }
@@ -187,18 +249,18 @@ export class Renderer {
     const n = Math.min(80, 10 + region.wedges.length * 3);
     for (let i = 0; i < n; i++) {
       const [k, w] = region.wedges[i % region.wedges.length];
-      const p = this.wedgeCentroid(game.cells.get(k)!, w);
+      const p = wedgeWorld(game.cells.get(k)!, w);
       const a = Math.random() * Math.PI * 2;
-      const sp = (0.5 + Math.random() * 2.2) * (this.size / 30);
+      const sp = (0.5 + Math.random() * 2.2) / 30;
       this.particles.push({
         x: p.x,
         y: p.y,
         vx: Math.cos(a) * sp,
-        vy: Math.sin(a) * sp - 1.2 * (this.size / 30),
+        vy: Math.sin(a) * sp - 1.2 / 30,
         life: 0,
         max: 40 + Math.random() * 30,
         color: Math.random() < 0.3 ? '#ffffff' : i % 2 ? col.light : col.base,
-        size: (1.5 + Math.random() * 2.5) * (this.size / 30),
+        size: (1.5 + Math.random() * 2.5) / 30,
       });
     }
     if (region.big) this.shake = { mag: Math.min(10, 2 + region.cells.length * 0.6), t0 };
@@ -214,6 +276,7 @@ export class Renderer {
     const ctx = this.ctx;
     this.ensureSize(game);
     this.now = performance.now();
+    this.stepCamera();
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     const W = this.canvas.width / this.dpr;
     const H = this.canvas.height / this.dpr;
@@ -361,12 +424,6 @@ export class Renderer {
     ctx.restore();
   }
 
-  private wedgeCentroid(c: Cell, w: number): { x: number; y: number } {
-    const { x, y } = this.center(c.q, c.r);
-    const a = (w * Math.PI) / 3;
-    return { x: x + Math.cos(a) * this.size * 0.55, y: y + Math.sin(a) * this.size * 0.55 };
-  }
-
   private drawZoneLines(game: Game): void {
     const ctx = this.ctx;
     ctx.save();
@@ -409,7 +466,7 @@ export class Renderer {
       const a = (d * Math.PI) / 3;
       const bx = p.x + Math.cos(a) * (this.size * SQRT3) / 2;
       const by = p.y + Math.sin(a) * (this.size * SQRT3) / 2;
-      const r = Math.max(10, this.size * 0.36);
+      const r = Math.min(16, Math.max(10, this.size * 0.36));
       ctx.beginPath();
       ctx.arc(bx, by, r, 0, Math.PI * 2);
       ctx.fillStyle = z.unlocked ? GOLD : '#41566b';
@@ -456,12 +513,14 @@ export class Renderer {
       p.life++;
       p.x += p.vx;
       p.y += p.vy;
-      p.vy += 0.05 * (this.size / 30);
+      p.vy += 0.05 / 30;
       p.vx *= 0.98;
       const a = 1 - p.life / p.max;
+      const sp = this.toScreen(p.x, p.y);
+      const sz = p.size * this.size;
       ctx.globalAlpha = a;
       ctx.fillStyle = p.color;
-      ctx.fillRect(p.x - p.size / 2, p.y - p.size / 2, p.size, p.size);
+      ctx.fillRect(sp.x - sz / 2, sp.y - sz / 2, sz, sz);
     }
     ctx.globalAlpha = 1;
   }
@@ -472,23 +531,24 @@ export class Renderer {
     for (const p of this.popups) {
       const t = (this.now - p.t0) / 1500;
       if (t < 0) continue;
+      const { x: px, y: py } = this.toScreen(p.x, p.y);
       const rise = easeOutBack(Math.min(1, t * 3)) * this.size * 0.9 + t * this.size * 0.6;
       const a = t < 0.7 ? 1 : 1 - (t - 0.7) / 0.3;
-      const fs = Math.max(16, this.size * (p.big ? 0.95 : 0.7));
+      const fs = Math.min(64, Math.max(16, this.size * (p.big ? 0.95 : 0.7)));
       ctx.globalAlpha = a;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.font = `900 ${fs}px system-ui, sans-serif`;
       ctx.lineWidth = 5;
       ctx.strokeStyle = '#0d1e2e';
-      ctx.strokeText(p.text, p.x, p.y - rise);
+      ctx.strokeText(p.text, px, py - rise);
       ctx.fillStyle = p.big ? GOLD : '#ffffff';
-      ctx.fillText(p.text, p.x, p.y - rise);
+      ctx.fillText(p.text, px, py - rise);
       ctx.font = `700 ${fs * 0.45}px system-ui, sans-serif`;
       ctx.lineWidth = 3;
-      ctx.strokeText(p.sub, p.x, p.y - rise + fs * 0.7);
+      ctx.strokeText(p.sub, px, py - rise + fs * 0.7);
       ctx.fillStyle = p.color;
-      ctx.fillText(p.sub, p.x, p.y - rise + fs * 0.7);
+      ctx.fillText(p.sub, px, py - rise + fs * 0.7);
     }
     ctx.globalAlpha = 1;
   }
@@ -517,6 +577,13 @@ export class Renderer {
     }
     ctx.globalAlpha = 1;
   }
+}
+
+/** Centroid of wedge w of a cell, in world units (hex radius 1). */
+function wedgeWorld(c: { q: number; r: number }, w: number): { x: number; y: number } {
+  const p = hexToPixel(c.q, c.r, 1);
+  const a = (w * Math.PI) / 3;
+  return { x: p.x + Math.cos(a) * 0.55, y: p.y + Math.sin(a) * 0.55 };
 }
 
 /** Draw a tile into a small standalone canvas (the slot buttons). */

@@ -40,7 +40,9 @@ Tessel'den kod, görsel ya da isim alınmadı.
 ## Kontroller
 - **Başlangıç:** Oyun, merkezde rastgele bir karoyla başlıyor. Yeni karolar dolu bir karoya komşu olmak zorunda.
 - **Sürükle-bırak:** Alttaki karoyu tutup tahtaya sürükle. Tuttuğun sürece karonun sığdığı her yer soluk bir hayalet olarak görünüyor. Her hayalet, mevcut yönüne en yakın uyan yönde çiziliyor. Bir hayalete yaklaşınca karo oraya yapışıyor (o hayalet koyulaşıyor), bırakınca o yönde yerleşiyor. Boş yere bırakılan karo yerine dönüyor.
-- **Döndürme:** Karoya dokunmak ya da tıklamak onu seçiyor; seçili karoya tekrar dokunmak döndürüyor. Sürüklerken R tuşu ya da fare tekerleği de çalışıyor.
+- **Döndürme:** Döndür düğmesi yok, çünkü karo bırakılırken sığdığı yöne kendiliğinden dönüyor. Yine de seçili karoya dokunmak, R tuşu ya da fare tekerleği elle döndürüyor.
+- **Kamera:** Oyun merkezdeki karoya yakından başlıyor. Karolar eklendikçe kamera yavaşça uzaklaşıyor ve her zaman şekli, yanındaki boş hücrelerle birlikte çerçeveliyor.
+- **Uzun basma:** Uzun basmak metin seçimi, kopyalama ya da görsel tarama menüsü açmıyor.
 - **Dokunmatik:** Sürüklenen karo parmağın biraz üstünde duruyor, böylece parmak karoyu kapatmıyor.
 - **Görünüm:** Arka plan sade. Boş hücre ızgarası çizilmiyor, sadece halka sınırları ince çizgilerle görünüyor.
 - **Tohum:** Adres çubuğundaki `?seed=` değeri aynı karo sırasını veriyor. İleride günlük meydan okumada kullanılacak.
