@@ -261,8 +261,9 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 /* ================= Phones, portrait ================= */
 @media (max-aspect-ratio: 1/1) {
   /* top bar: score on the left, help + menu on the right */
+  /* below the status bar with some room: iOS blurs content that sits right under it */
   .hud {
-    top: max(10px, env(safe-area-inset-top));
+    top: calc(env(safe-area-inset-top) + 12px);
     left: max(12px, env(safe-area-inset-left));
     right: max(12px, env(safe-area-inset-right));
     flex-direction: row;
@@ -280,7 +281,7 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 
   /* missions: three equal cards under the top bar */
   #quests {
-    top: calc(max(10px, env(safe-area-inset-top)) + 54px);
+    top: calc(env(safe-area-inset-top) + 66px);
     left: max(12px, env(safe-area-inset-left));
     right: max(12px, env(safe-area-inset-right));
     width: auto;
