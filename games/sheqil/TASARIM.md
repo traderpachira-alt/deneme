@@ -1,4 +1,4 @@
-# Sheqil: tasarım dokümanı (v0.2)
+# Sheqil: tasarım dokümanı (v0.3)
 
 Tessel'in karo eşleştirme fikrinden esinlenen ama kodu sıfırdan yazılmış bir bulmaca oyunu.
 Tessel'den kod, görsel ya da isim alınmadı.
@@ -7,7 +7,10 @@ Tessel'den kod, görsel ya da isim alınmadı.
 1. Altta 3 karo var. Birini seç, döndür, tahtaya koy.
 2. Karo altıgen ve 6 üçgen dilimden oluşuyor. Her dilimin bir arazi rengi var: Su, Orman, Tarla, Toprak.
 3. Komşu karoyla **değen kenarların renkleri aynı olmalı**.
-4. Aynı renkli dilimler birleşip bölge oluşturuyor. Bölgenin boş hücreye bakan kenarı kalmayınca bölge **kapanıyor** ve puan veriyor. Tahtanın dış sınırı kapalı sayılıyor.
+4. Aynı renkli dilimler birleşip bölge oluşturuyor. Bölgenin her kenarı başka bir karoya değince bölge **kapanıyor** ve puan veriyor.
+   - **Tahtanın dış sınırı kapatmıyor (v0.3):** Sınıra değen bölge açık kalıyor; oyuncu bölgeyi gerçekten karolarla çevirmek zorunda.
+   - Eski kuralda sınır kapalı sayılıyordu. Bu yüzden tahta dolunca her şey kendiliğinden kapanıyordu. Devam edince de yeni halka, puanı alınmış bölgelerin yanında yeniden puan toplayabiliyordu.
+   - Devam edilince yeni halka sınırdaki açık bölgeleri kapatma şansı veriyor.
 5. Karolar sadece dolu bir karoya komşu hücrelere konabiliyor. İlk karo bunun dışında.
 
 ## Halkalar (bölge sistemi)

@@ -301,6 +301,22 @@ export class Game {
     return false;
   }
 
+  /** Regions that are still open (touch an empty cell or the board's edge). */
+  openRegions(): WedgeRef[][] {
+    const seen = new Set<string>();
+    const out: WedgeRef[][] = [];
+    for (const c of this.cells.values()) {
+      if (!c.tile) continue;
+      for (let w = 0; w < 6; w++) {
+        if (c.scored[w] || seen.has(`${c.k}|${w}`)) continue;
+        const g = this.findRegion(c.k, w);
+        g.forEach(([k, ww]) => seen.add(`${k}|${ww}`));
+        out.push(g);
+      }
+    }
+    return out;
+  }
+
   isBoardFull(): boolean {
     for (const c of this.cells.values()) if (!c.tile) return false;
     return true;
@@ -481,12 +497,16 @@ export class Game {
     return out;
   }
 
-  /** Closed = no wedge faces an empty cell. Facing the board's edge counts as closed. */
+  /**
+   * Closed = every wedge faces another tile. Facing an empty cell OR the board's edge keeps the region open:
+   * the player has to surround a region with tiles. (If the edge counted as closed, a full board would close
+   * everything by itself, and after "continue" the new ring could score next to regions already scored.)
+   */
   isClosed(wedges: WedgeRef[]): boolean {
     for (const [ck, cw] of wedges) {
       const c = this.cells.get(ck)!;
       const n = this.cellAt(c.q + DIRS[cw].q, c.r + DIRS[cw].r);
-      if (n && !n.tile) return false;
+      if (!n || !n.tile) return false;
     }
     return true;
   }

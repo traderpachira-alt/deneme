@@ -327,7 +327,7 @@ function showHelp(): void {
     `<h2>Sheqil nasıl oynanır?</h2>
      <ul>
        <li>Alttaki 3 karodan birini <b>sürükle</b>, tahtaya bırak. Tuttuğun karonun sığdığı yerler soluk hayalet olarak görünür. Değen kenarların renkleri <b>aynı olmalı</b>.</li>
-       <li>Aynı renkteki parçalar birleşip bölge oluşturur. Bölgenin hiç açık kenarı kalmayınca <b>kapanır</b> ve puan verir.</li>
+       <li>Aynı renkteki parçalar birleşip bölge oluşturur. Bölgenin her kenarı başka bir karoya değince <b>kapanır</b> ve puan verir. <b>Tahtanın dış sınırı kapatmaz:</b> sınıra değen bölge açık kalır.</li>
        <li>Her karo bulunduğu halkanın değerini taşır: <b>merkez ×3</b>, <b>orta ×2</b>, <b>dış ×1</b>. ${BIG_REGION}+ karolu bölgeler <b>×${BIG_MULTIPLIER}</b> puan.</li>
        <li>Halkalar sırayla açılır: içteki bölge %${Math.round(UNLOCK_THRESHOLD * 100)} dolunca bir dıştaki açılır.</li>
        <li>Tahta dolunca istersen <b>devam et</b>: yeni bir dış halka gelir ama değeri ×½.</li>
@@ -354,8 +354,9 @@ function boardFull(): void {
   showModal(
     `<h2>Tahta doldu!</h2>
      <div class="big">${game.score}</div>
-     <p>${game.regionsClosed} bölge kapandı, en büyüğü ${game.bestRegion} puan.</p>
-     <p class="muted">Devam edersen bu düzen kalır ve etrafına yeni bir halka eklenir. Yeni halkadaki karolar ×½ değerinde.</p>`,
+     <p>${game.regionsClosed} bölge kapandı, en büyüğü ${game.bestRegion} puan.
+     ${openCount() ? `<b>${openCount()} bölge</b> sınıra değdiği için açık kaldı.` : ''}</p>
+     <p class="muted">Devam edersen bu düzen kalır ve etrafına yeni bir halka eklenir. Sınırdaki açık bölgeleri orada kapatabilirsin. Yeni halkadaki karolar ×½ değerinde.</p>`,
     [
       { label: 'Bitir', action: finish },
       {
@@ -373,6 +374,10 @@ function boardFull(): void {
   );
 }
 
+function openCount(): number {
+  return game.openRegions().length;
+}
+
 function finish(): void {
   game.finish();
   const prevBest = best();
@@ -382,7 +387,7 @@ function finish(): void {
   showModal(
     `<h2>${record ? 'Yeni rekor!' : 'Oyun bitti'}</h2>
      <div class="big">${game.score}</div>
-     <p>${game.turn} karo yerleştirdin, ${game.regionsClosed} bölge kapattın. En büyük bölge: ${game.bestRegion} puan.
+     <p>${game.turn} karo yerleştirdin, ${game.regionsClosed} bölge kapattın, ${openCount()} bölge açık kaldı. En büyük bölge: ${game.bestRegion} puan.
      ${game.continued ? `Devam: ${game.continued} kez.` : ''}</p>
      <p class="muted">Tohum: <b>${game.seed}</b>. Aynı tohum aynı karo sırasını verir (adres çubuğundaki ?seed=).</p>`,
     [
