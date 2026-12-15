@@ -3,3 +3,6 @@ tiny-swords-arastirma/catapult/onizleme.png
 tiny-swords-arastirma/keepfall-ekran-goruntuleri.png
 __pycache__/
 tiny-swords-arastirma/medieval-age-of-war-ekran.png
+_site/
+node_modules/
+dist/

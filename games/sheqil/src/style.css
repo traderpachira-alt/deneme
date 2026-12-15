@@ -1,0 +1,139 @@
+:root {
+  --bg: #0d1e2e;
+  --panel: #13283b;
+  --panel-2: #1b3550;
+  --text: #e9f0f6;
+  --muted: #8fa6bb;
+  --gold: #f6c453;
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  color: var(--text);
+  background: var(--bg);
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none; }
+button { font: inherit; color: inherit; cursor: pointer; }
+
+#app {
+  height: 100dvh;
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+}
+
+.hud {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 10px 16px;
+  padding-top: max(10px, env(safe-area-inset-top));
+  background: var(--panel);
+  border-bottom: 2px solid #0a1724;
+}
+.brand { font-weight: 900; font-size: 22px; letter-spacing: 0.5px; color: var(--gold); }
+.stat { display: flex; flex-direction: column; line-height: 1.05; }
+.stat span { font-size: 11px; text-transform: uppercase; color: var(--muted); letter-spacing: 1px; }
+.stat b { font-size: 22px; font-variant-numeric: tabular-nums; }
+#score.pop { animation: pop 0.35s ease-out; }
+@keyframes pop { 40% { transform: scale(1.35); color: var(--gold); } }
+.actions { margin-left: auto; display: flex; gap: 6px; }
+.actions button, .tools button, .buttons button {
+  background: var(--panel-2);
+  border: 2px solid #0a1724;
+  border-radius: 10px;
+  padding: 7px 12px;
+  box-shadow: 0 3px 0 #0a1724;
+}
+.actions button:active, .tools button:active, .buttons button:active { transform: translateY(2px); box-shadow: 0 1px 0 #0a1724; }
+
+#stage { position: relative; min-height: 0; }
+#board { width: 100%; height: 100%; display: block; touch-action: none; }
+#status {
+  position: absolute;
+  left: 50%;
+  bottom: 8px;
+  transform: translateX(-50%);
+  background: rgba(13, 30, 46, 0.82);
+  border: 1px solid #2b4862;
+  border-radius: 999px;
+  padding: 6px 14px;
+  font-size: 14px;
+  white-space: nowrap;
+  max-width: 96vw;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+#status.warn { border-color: #ff8a5a; color: #ffd2bd; }
+
+.tray {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  padding: 10px 12px;
+  padding-bottom: max(10px, env(safe-area-inset-bottom));
+  background: var(--panel);
+  border-top: 2px solid #0a1724;
+  flex-wrap: wrap;
+}
+.slots { display: flex; gap: 10px; }
+.slot {
+  position: relative;
+  width: 84px;
+  height: 84px;
+  padding: 4px;
+  background: var(--panel-2);
+  border: 3px solid #0a1724;
+  border-radius: 16px;
+  box-shadow: 0 4px 0 #0a1724;
+  transition: transform 0.12s, border-color 0.12s;
+}
+.slot canvas { width: 100%; height: 100%; display: block; transition: transform 0.18s ease-out; }
+.slot.selected { border-color: var(--gold); transform: translateY(-4px); box-shadow: 0 8px 0 #0a1724, 0 0 18px rgba(246, 196, 83, 0.35); }
+.slot.nofit canvas { opacity: 0.45; }
+.slot kbd {
+  position: absolute; top: 3px; left: 6px;
+  font: 700 11px system-ui; color: var(--muted);
+}
+.tools { display: flex; flex-direction: column; gap: 8px; }
+.tools small { color: var(--muted); }
+
+#modal {
+  position: fixed; inset: 0;
+  display: grid; place-items: center;
+  background: rgba(5, 12, 20, 0.6);
+  backdrop-filter: blur(3px);
+  z-index: 10;
+}
+#modal[hidden] { display: none; }
+.card {
+  width: min(460px, 92vw);
+  max-height: 88dvh;
+  overflow: auto;
+  background: var(--panel);
+  border: 3px solid var(--gold);
+  border-radius: 18px;
+  padding: 20px 22px;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
+  animation: rise 0.25s ease-out;
+}
+@keyframes rise { from { transform: translateY(16px) scale(0.97); opacity: 0; } }
+.card h2 { margin: 0 0 8px; color: var(--gold); }
+.card p, .card li { line-height: 1.45; }
+.card ul { padding-left: 20px; margin: 8px 0; }
+.card .big { font-size: 40px; font-weight: 900; margin: 6px 0; }
+.card .muted { color: var(--muted); font-size: 13px; }
+.card .swatches { display: flex; gap: 10px; flex-wrap: wrap; margin: 8px 0; }
+.card .swatches span { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; }
+.card .swatches i { width: 16px; height: 16px; border-radius: 4px; display: inline-block; border: 1px solid #0a1724; }
+.buttons { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; margin-top: 14px; }
+.buttons button.primary { background: var(--gold); color: #2b1d00; font-weight: 800; }
+
+@media (max-width: 560px) {
+  .hud { gap: 10px; padding: 8px 10px; }
+  .brand { font-size: 18px; }
+  .stat b { font-size: 18px; }
+  .actions button { padding: 6px 8px; }
+  .slot { width: 70px; height: 70px; }
+  .tray { gap: 10px; }
+  .tools { flex-direction: row; }
+}
