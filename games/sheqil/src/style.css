@@ -11,6 +11,8 @@
   background: var(--bg);
 }
 * { box-sizing: border-box; }
+/* No double-tap zoom anywhere (taps stay instant); dragging surfaces below set touch-action: none. */
+* { touch-action: manipulation; }
 html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none; background: var(--bg); }
 /* Game UI: no text selection, long-press callouts or tap flashes (iOS would otherwise offer copy/scan). */
 body, canvas {

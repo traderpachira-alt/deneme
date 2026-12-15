@@ -562,6 +562,9 @@ window.addEventListener('pointercancel', (e) => {
 // No long-press menus, text selection or image lookup inside the game.
 document.addEventListener('contextmenu', (e) => e.preventDefault());
 document.addEventListener('selectstart', (e) => e.preventDefault());
+// No zooming the page: double-tap and pinch (iOS sends its own gesture events for pinch).
+document.addEventListener('dblclick', (e) => e.preventDefault());
+document.addEventListener('gesturestart', (e) => e.preventDefault());
 window.addEventListener(
   'wheel',
   (e) => {
