@@ -122,9 +122,22 @@ export class Renderer {
     this.ctx = canvas.getContext('2d')!;
   }
 
+  private laidOut = { w: 0, h: 0, dpr: 0, ring: -1 };
+
+  /** Re-layout when the canvas' on-screen size changed, even if no resize event fired
+   *  (mobile in-app browsers resize the viewport silently while toolbars show/hide). */
+  private ensureSize(game: Game): void {
+    const w = this.canvas.clientWidth;
+    const h = this.canvas.clientHeight;
+    const dpr = Math.min(window.devicePixelRatio || 1, 3);
+    const l = this.laidOut;
+    if (w !== l.w || h !== l.h || dpr !== l.dpr || game.maxRing !== l.ring) this.resize(game);
+  }
+
   resize(game: Game): void {
     const rect = this.canvas.getBoundingClientRect();
-    this.dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+    this.dpr = Math.min(window.devicePixelRatio || 1, 3);
+    this.laidOut = { w: this.canvas.clientWidth, h: this.canvas.clientHeight, dpr: this.dpr, ring: game.maxRing };
     this.canvas.width = Math.round(rect.width * this.dpr);
     this.canvas.height = Math.round(rect.height * this.dpr);
     const R = game.maxRing + 0.75; // room for the zone badges
@@ -206,6 +219,7 @@ export class Renderer {
 
   draw(game: Game, preview: Preview | null, hints: Set<string>): void {
     const ctx = this.ctx;
+    this.ensureSize(game);
     this.now = performance.now();
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     const W = this.canvas.width / this.dpr;
@@ -406,12 +420,15 @@ export class Renderer {
       }
     }
     ctx.setLineDash([]);
-    // badges on the east side of every zone boundary, like labels on a map
+    // one badge per zone, on its outer boundary; each zone uses a different side so they never pile up
+    const sides = [0, 5, 1, 3, 4, 2];
     for (const z of game.zones) {
       const n = z.maxRing;
-      const p = this.center(n, 0);
-      const bx = p.x + (this.size * SQRT3) / 2;
-      const by = p.y;
+      const d = sides[z.idx % sides.length];
+      const p = this.center(DIRS[d].q * n, DIRS[d].r * n);
+      const a = (d * Math.PI) / 3;
+      const bx = p.x + Math.cos(a) * (this.size * SQRT3) / 2;
+      const by = p.y + Math.sin(a) * (this.size * SQRT3) / 2;
       const r = Math.max(10, this.size * 0.36);
       ctx.beginPath();
       ctx.arc(bx, by, r, 0, Math.PI * 2);
@@ -550,7 +567,7 @@ export class Renderer {
 
 /** Draw a tile into a small standalone canvas (the slot buttons). */
 export function drawTileIcon(canvas: HTMLCanvasElement, tile: Tile | null): void {
-  const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+  const dpr = Math.min(window.devicePixelRatio || 1, 3);
   const rect = canvas.getBoundingClientRect();
   canvas.width = Math.round(rect.width * dpr);
   canvas.height = Math.round(rect.height * dpr);

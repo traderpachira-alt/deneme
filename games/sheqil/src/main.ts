@@ -357,10 +357,11 @@ window.addEventListener('keydown', (e) => {
   e.preventDefault();
 });
 
-window.addEventListener('resize', () => {
-  renderer.resize(game);
-  refreshSlots();
-});
+// The board re-lays itself out every frame if needed; slot icons follow size changes here.
+const relayout = () => refreshSlots();
+window.addEventListener('resize', relayout);
+window.visualViewport?.addEventListener('resize', relayout);
+new ResizeObserver(relayout).observe(document.querySelector('.tray')!);
 
 // ---- go -----------------------------------------------------------------------
 
