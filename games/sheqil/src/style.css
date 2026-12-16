@@ -75,7 +75,6 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 }
 .icons button:hover { background: var(--chip-hi); color: #fff; }
 .icons button:active, #btn-discard:active, .buttons button:active { transform: scale(0.94); }
-#btn-menu { display: none; }
 
 
 #status {
@@ -168,11 +167,9 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 .card .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 6px; }
 .card .chips span { background: #262626; border-radius: 10px; padding: 4px 10px; font-size: 13.5px; color: #cfcfcf; }
 .card .chips b { color: #b9dc72; }
-.card .toggle { display: flex; align-items: center; gap: 8px; font-size: 14px; color: #cfcfcf; margin: 4px 0 8px; }
-.card .toggle input { width: 18px; height: 18px; accent-color: var(--accent); }
 .card .swatches { display: flex; gap: 12px; flex-wrap: wrap; margin: 10px 0; }
 .card .swatches span { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; }
-.card .swatches i { width: 16px; height: 16px; border-radius: 4px; display: inline-block; }
+.card .swatches i { width: 16px; height: 16px; border-radius: 4px; display: inline-block; image-rendering: pixelated; }
 .buttons { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; margin-top: 16px; }
 .buttons button { background: var(--chip); border-radius: 20px; padding: 9px 18px; }
 .buttons button:hover { background: var(--chip-hi); }
@@ -251,14 +248,93 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 .layout-pick.on { border-color: var(--accent); background: #232b18; }
 .card.picker h2 { margin-bottom: 4px; }
 
-/* Menu rows (phones) */
-.card.menu .buttons { flex-direction: column; gap: 6px; margin-top: 10px; }
-.card.menu .buttons button {
-  display: flex; align-items: center; gap: 14px;
-  width: 100%; height: 52px; padding: 0 16px;
-  border-radius: 14px; text-align: left; font-size: 16px;
+/* ---- Menu: summary, look, settings, actions ---- */
+.card.menu { width: min(420px, 94vw); padding: 18px 18px 16px; }
+.card.menu .buttons { display: none; }
+.card.menu h3 { margin: 18px 4px 8px; }
+.m-head { display: flex; align-items: center; gap: 12px; }
+.m-logo { width: 44px; height: 44px; flex: none; filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.45)); }
+.m-title { flex: 1; min-width: 0; }
+.card .m-title h2 { margin: 0; font-size: 22px; letter-spacing: 0.01em; }
+.card .m-title p { margin: 1px 0 0; font-size: 13px; color: var(--muted); }
+.m-close {
+  width: 36px; height: 36px; flex: none; border-radius: 50%;
+  display: grid; place-items: center; background: #262626; color: #aaa;
 }
-.card.menu .buttons button svg { width: 22px; height: 22px; color: #bdbdbd; }
+.m-close:hover { background: #303030; color: #fff; }
+.m-close svg { width: 18px; height: 18px; }
+
+.m-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 16px; }
+.m-stats div {
+  display: flex; flex-direction: column; align-items: center; gap: 2px;
+  padding: 10px 4px 9px; border-radius: 14px;
+  background: linear-gradient(180deg, #242424, #1f1f1f);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+}
+.m-stats b { font-size: 20px; font-weight: 650; font-variant-numeric: tabular-nums; color: #f0f0f0; }
+.m-stats div:first-child b { color: #b9dc72; }
+.m-stats span { font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+
+.m-themes { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.m-theme {
+  position: relative;
+  display: flex; align-items: center; gap: 10px;
+  padding: 10px; border-radius: 16px; text-align: left;
+  background: #222; border: 2px solid transparent;
+  transition: border-color 0.15s, background 0.15s, transform 0.12s;
+}
+.m-theme:hover { background: #282828; }
+.m-theme:active { transform: scale(0.97); }
+.m-theme canvas { width: 56px; height: 56px; flex: none; }
+.m-theme-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.m-theme b { font-size: 15px; font-weight: 600; }
+.m-theme em { font-style: normal; font-size: 11.5px; line-height: 1.3; color: #8f8f8f; }
+.m-theme.on { border-color: var(--accent); background: #232b18; }
+.m-tick {
+  position: absolute; top: 6px; right: 6px;
+  width: 20px; height: 20px; border-radius: 50%;
+  display: grid; place-items: center;
+  background: var(--accent); color: #0f1a00;
+  opacity: 0; transform: scale(0.6); transition: opacity 0.15s, transform 0.15s;
+}
+.m-tick svg { width: 13px; height: 13px; stroke-width: 3; }
+.m-theme.on .m-tick { opacity: 1; transform: none; }
+
+.m-group { border-radius: 16px; background: #222; overflow: hidden; }
+.m-row {
+  display: flex; align-items: center; gap: 12px;
+  width: 100%; min-height: 52px; padding: 0 14px;
+  text-align: left; font-size: 15.5px; color: #e6e6e6;
+  transition: background 0.12s;
+}
+.m-row + .m-row { box-shadow: inset 0 1px 0 #2d2d2d; }
+.m-row:hover { background: #292929; }
+.m-row:active { background: #2e2e2e; }
+.m-row > span:first-of-type { flex: 1; }
+.m-ico {
+  width: 30px; height: 30px; flex: none; border-radius: 9px;
+  display: grid; place-items: center;
+  background: var(--tint); color: #fff;
+}
+.m-ico svg { width: 18px; height: 18px; stroke-width: 2.2; }
+.m-chev { color: #5c5c5c; display: grid; }
+.m-chev svg { width: 18px; height: 18px; }
+.m-row.danger { color: #f09a86; }
+.m-switch {
+  flex: none; position: relative;
+  width: 46px; height: 28px; border-radius: 14px;
+  background: #3a3a3a; transition: background 0.2s;
+}
+.m-switch::after {
+  content: ''; position: absolute; top: 3px; left: 3px;
+  width: 22px; height: 22px; border-radius: 50%;
+  background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
+  transition: transform 0.2s cubic-bezier(0.3, 0.8, 0.4, 1);
+}
+.m-row[aria-checked='true'] .m-switch { background: var(--accent); }
+.m-row[aria-checked='true'] .m-switch::after { transform: translateX(18px); }
+.card .m-foot { margin: 14px 0 0; text-align: center; font-size: 11.5px; color: #6f6f6f; }
+.card .m-foot b { color: #9a9a9a; font-weight: 600; }
 
 /* ================= Phones, portrait ================= */
 @media (max-aspect-ratio: 1/1) {
@@ -278,8 +354,6 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
   .best b { display: block; font-size: 15px; }
   .icons { flex-direction: row; margin-left: auto; gap: 8px; }
   .icons button { width: 44px; height: 44px; }
-  #btn-sound, #btn-new, #btn-end { display: none; }
-  #btn-menu { display: grid; }
 
   /* missions: three equal cards under the top bar */
   #quests {
@@ -337,7 +411,14 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
   .card p, .card li { font-size: 14.5px; }
   .buttons { flex-wrap: nowrap; }
   .buttons button { flex: 1; height: 48px; padding: 0 12px; border-radius: 14px; font-size: 15.5px; }
-  .card.menu .buttons button { flex: none; }
+  .card.menu { width: 100%; padding: 10px 16px max(16px, env(safe-area-inset-bottom)); }
+  .card.menu h3 { margin: 14px 4px 7px; }
+  .m-stats { margin-top: 12px; }
+  .m-stats div { padding: 8px 4px 7px; }
+  .m-stats b { font-size: 18px; }
+  .m-theme { padding: 8px; gap: 8px; }
+  .m-theme canvas { width: 48px; height: 48px; }
+  .m-row { min-height: 50px; }
   .layout-pick { padding: 12px 4px; }
 }
 @keyframes sheet { from { transform: translateY(100%); } }

@@ -5,6 +5,7 @@ import { getLayout, GRID_KINDS, LAYOUT_NAMES, type GridKind } from './grid';
 import { drawSpecialIcon, drawTileIcon, iconUnit, Renderer, type Ghost } from './render';
 import { randomSeed } from './rng';
 import { COLORS, rotateTile, type Tile } from './tiles';
+import { setTheme, theme, THEMES, onThemeChange, type ThemeId } from './theme';
 
 const $ = <T extends HTMLElement>(sel: string) => document.querySelector(sel) as T;
 
@@ -354,7 +355,11 @@ modal.addEventListener('pointerdown', (e) => {
 
 function showHelp(then?: () => void): void {
   localStorage.setItem('sheqil.seenHelp', '1');
-  const swatches = COLORS.map((c) => `<span><i style="background:${c.base}"></i>${c.name}</span>`).join('');
+  const t = theme();
+  const swatches = COLORS.map(({ name }, i) => {
+    const bg = t.textures ? `url(${t.textures[i]}) 0 0 / 32px` : t.colors[i].base;
+    return `<span><i style="background:${bg}"></i>${name}</span>`;
+  }).join('');
   const touch = matchMedia('(pointer: coarse)').matches;
   const specials = Object.values(SPECIAL_INFO)
     .map((x) => `<li><b>${x.name}:</b> ${x.desc.charAt(0).toLowerCase()}${x.desc.slice(1)}</li>`)
@@ -379,7 +384,7 @@ function showHelp(then?: () => void): void {
      <ul>${specials}</ul>
      <h3>Renkler</h3>
      <div class="swatches">${swatches}</div>
-     <label class="toggle"><input type="checkbox" id="opt-patterns" ${renderer.patternsOn ? 'checked' : ''}/> Renk körü desenleri</label>
+     <p class="muted">Menüden görünümü (Sade ya da dokulu Ada) değiştirebilir, renk körü desenlerini açabilirsin.</p>
      <p class="muted">${
        touch
          ? 'Karoya dokunursan döner. Bıraktığında karo, sığdığı yöne kendiliğinden döner.'
@@ -388,10 +393,6 @@ function showHelp(then?: () => void): void {
     [{ label: 'Oyna', primary: true, action: () => then?.() }],
     { dismissible: !then },
   );
-  $<HTMLInputElement>('#opt-patterns').addEventListener('change', (e) => {
-    renderer.patternsOn = (e.target as HTMLInputElement).checked;
-    localStorage.setItem('sheqil.patterns', renderer.patternsOn ? '1' : '0');
-  });
 }
 
 function boardFull(): void {
@@ -650,43 +651,118 @@ function askEnd(): void {
   );
 }
 
-const soundBtn = $('#btn-sound');
 const SPEAKER = '<path d="M4 9v6h4l5 4V5L8 9z"/>';
-const soundIcon = () =>
-  `<svg viewBox="0 0 24 24" aria-hidden="true">${SPEAKER}${
-    sfx.isMuted() ? '<path d="m17 9 5 6M22 9l-5 6"/>' : '<path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/>'
-  }</svg>`;
-const syncSound = () => (soundBtn.innerHTML = soundIcon());
-function toggleSound(): void {
-  sfx.toggle();
-  syncSound();
-}
-
+const svg = (body: string) => `<svg viewBox="0 0 24 24" aria-hidden="true">${body}</svg>`;
 const ICON = {
   help: $('#btn-help').innerHTML,
-  new: $('#btn-new').innerHTML,
-  end: $('#btn-end').innerHTML,
+  sound: svg(`${SPEAKER}<path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/>`),
+  eye: svg('<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/>'),
+  new: svg('<path d="M20 12a8 8 0 1 1-2.4-5.7"/><path d="M20 4v5h-5"/>'),
+  end: svg('<path d="M6 21V4"/><path d="M6 4h11l-2.5 4L17 12H6"/>'),
+  chevron: svg('<path d="m9 6 6 6-6 6"/>'),
+  close: svg('<path d="M6 6l12 12M18 6 6 18"/>'),
+  check: svg('<path d="m5 12.5 4.5 4.5L19 7.5"/>'),
 };
 
-/** Phones: one menu button instead of four small icons; the menu opens as a sheet from the bottom. */
+/** A sample tile with all four terrains, for the theme previews and the menu header. */
+const THEME_SAMPLE: Tile = [0, 0, 1, 2, 2, 3];
+
+/** The menu: game summary, look (theme), settings and actions. A centred card on desktop, a bottom sheet on phones. */
 function showMenu(): void {
+  const placed = [...game.cells.values()].filter((c) => c.tile).length;
+  const themes = THEMES.map(
+    (t) => `<button type="button" class="m-theme${t === theme() ? ' on' : ''}" data-theme="${t.id}" aria-pressed="${t === theme()}">
+      <canvas></canvas><span class="m-theme-text"><b>${t.name}</b><em>${t.desc}</em></span><i class="m-tick">${ICON.check}</i></button>`,
+  ).join('');
+  const sw = (id: string, icon: string, label: string, on: boolean, tint: string) =>
+    `<button type="button" class="m-row" id="${id}" role="switch" aria-checked="${on}">
+      <i class="m-ico" style="--tint:${tint}">${icon}</i><span>${label}</span><span class="m-switch"></span></button>`;
+  const act = (id: string, icon: string, label: string, tint: string, cls = '') =>
+    `<button type="button" class="m-row${cls}" id="${id}"><i class="m-ico" style="--tint:${tint}">${icon}</i><span>${label}</span><i class="m-chev">${ICON.chevron}</i></button>`;
   showModal(
-    `<h2>Menü</h2><p class="muted">${LAYOUT_NAMES[kind]} tahta · rekor ${best()}</p>`,
-    [
-      { label: 'Nasıl oynanır', icon: ICON.help, action: () => showHelp() },
-      { label: sfx.isMuted() ? 'Sesi aç' : 'Sesi kapat', icon: soundIcon(), action: toggleSound },
-      { label: 'Yeni oyun', icon: ICON.new, action: () => chooseLayout(false) },
-      { label: 'Oyunu bitir', icon: ICON.end, action: askEnd },
-    ],
+    `<header class="m-head">
+       <canvas class="m-logo"></canvas>
+       <div class="m-title"><h2>Sheqil</h2><p>${LAYOUT_NAMES[kind]} tahta</p></div>
+       <button type="button" class="m-close" aria-label="Kapat">${ICON.close}</button>
+     </header>
+     <div class="m-stats">
+       <div><b>${game.score}</b><span>Skor</span></div>
+       <div><b>${best()}</b><span>Rekor</span></div>
+       <div><b>${placed}</b><span>Karo</span></div>
+     </div>
+     <h3>Görünüm</h3>
+     <div class="m-themes">${themes}</div>
+     <h3>Ayarlar</h3>
+     <div class="m-group">
+       ${sw('m-sound', ICON.sound, 'Ses', !sfx.isMuted(), '#3d8bd4')}
+       ${sw('m-patterns', ICON.eye, 'Renk körü desenleri', renderer.patternsOn, '#8a63c9')}
+     </div>
+     <h3>Oyun</h3>
+     <div class="m-group">
+       ${act('m-help', ICON.help, 'Nasıl oynanır', '#2f9b77')}
+       ${act('m-new', ICON.new, 'Yeni oyun', '#d08a1c')}
+       ${act('m-end', ICON.end, 'Oyunu bitir', '#c8503a', ' danger')}
+     </div>
+     <p class="m-foot">Ada teması dokuları: <b>Tiny Swords</b> · Pixel Frog</p>`,
+    [],
     { cls: 'menu', dismissible: true },
   );
+  const body = modalBody;
+  const logo = body.querySelector<HTMLCanvasElement>('.m-logo')!;
+  const drawPreviews = () => {
+    drawTileIcon(logo, THEME_SAMPLE, getLayout('hex'), 44);
+    body.querySelectorAll<HTMLButtonElement>('.m-theme').forEach((b) => {
+      const t = THEMES.find((x) => x.id === b.dataset.theme)!;
+      drawTileIcon(b.querySelector('canvas')!, THEME_SAMPLE, getLayout('hex'), b.querySelector('canvas')!.getBoundingClientRect().width || 56, t);
+    });
+  };
+  drawPreviews();
+  requestAnimationFrame(drawPreviews);
+  menuRedraw = drawPreviews;
+
+  body.querySelector('.m-close')!.addEventListener('click', closeModal);
+  body.querySelectorAll<HTMLButtonElement>('.m-theme').forEach((b) =>
+    b.addEventListener('click', () => {
+      setTheme(b.dataset.theme as ThemeId);
+      body.querySelectorAll<HTMLButtonElement>('.m-theme').forEach((x) => {
+        x.classList.toggle('on', x === b);
+        x.setAttribute('aria-pressed', String(x === b));
+      });
+      sfx.rotate();
+    }),
+  );
+  const toggle = (id: string, flip: () => boolean) => {
+    const el = body.querySelector<HTMLButtonElement>(`#${id}`)!;
+    el.addEventListener('click', () => el.setAttribute('aria-checked', String(flip())));
+  };
+  toggle('m-sound', () => {
+    sfx.toggle();
+    return !sfx.isMuted();
+  });
+  toggle('m-patterns', () => {
+    renderer.patternsOn = !renderer.patternsOn;
+    localStorage.setItem('sheqil.patterns', renderer.patternsOn ? '1' : '0');
+    return renderer.patternsOn;
+  });
+  const then = (id: string, f: () => void) =>
+    body.querySelector(`#${id}`)!.addEventListener('click', () => {
+      closeModal();
+      f();
+    });
+  then('m-help', () => showHelp());
+  then('m-new', () => chooseLayout(false));
+  then('m-end', askEnd);
 }
 
-$('#btn-new').addEventListener('click', () => chooseLayout(false));
-$('#btn-end').addEventListener('click', askEnd);
+/** Redraws the open menu's previews (textures load asynchronously). */
+let menuRedraw: (() => void) | null = null;
+onThemeChange(() => {
+  refreshSlots();
+  refreshSpecials();
+  if (!modal.hidden) menuRedraw?.();
+});
+
 $('#btn-menu').addEventListener('click', showMenu);
-soundBtn.addEventListener('click', toggleSound);
-syncSound();
 
 window.addEventListener('keydown', (e) => {
   if (busy) {
@@ -695,6 +771,7 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   if (e.key >= '1' && e.key <= '3') select(Number(e.key) - 1);
+  else if (e.key === 'm' || e.key === 'M') showMenu();
   else if (e.key === 'r' || e.key === 'R' || e.key === ' ' || e.key === 'e' || e.key === 'E') rotate(1);
   else if (e.key === 'q' || e.key === 'Q') rotate(-1);
   else if (e.key === 'Escape') cancelDrag();

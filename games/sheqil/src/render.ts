@@ -1,6 +1,7 @@
 import type { Cell, Game, Region, Special } from './game';
 import type { GridCell, Layout, Pt } from './grid';
-import { COLORS, type Tile } from './tiles';
+import type { Tile } from './tiles';
+import { TEXTURE_SPAN, textureImages, theme, type Swatch, type Theme } from './theme';
 
 // ---- Effects --------------------------------------------------------------
 
@@ -64,7 +65,7 @@ function easeOutBack(t: number): number {
 
 /** Small repeating textures so colors are also told apart by pattern (colour-blind friendly). */
 function makePatterns(ctx: CanvasRenderingContext2D, scale: number): (CanvasPattern | null)[] {
-  return COLORS.map((col, i) => {
+  return theme().colors.map((col, i) => {
     const s = Math.max(8, Math.round(14 * scale));
     const c = document.createElement('canvas');
     c.width = c.height = s;
@@ -117,6 +118,9 @@ export class Renderer {
   private cam = { wx: 0, wy: 0, size: 0 };
   private camTarget = { wx: 0, wy: 0, size: 30 };
   private patternSize = 0;
+  private patternTheme: Theme | null = null;
+  /** How tiles are filled this frame (flat colours or world-anchored textures). */
+  private skin: Skin | null = null;
   /** Screen space covered by HUD panels (CSS px); the camera frames the shape in what is left. */
   insets = { top: 0, right: 0, bottom: 0, left: 0 };
   private lastFrame = 0;
@@ -220,7 +224,8 @@ export class Renderer {
     this.cam.size += (this.camTarget.size - this.cam.size) * k;
     this.size = this.cam.size;
     // patterns are drawn at board scale; rebuild them when the zoom has changed noticeably
-    if (!this.patternSize || Math.abs(this.size / this.patternSize - 1) > 0.12) {
+    if (!this.patternSize || Math.abs(this.size / this.patternSize - 1) > 0.12 || this.patternTheme !== theme()) {
+      this.patternTheme = theme();
       this.patternSize = this.size;
       this.patterns = makePatterns(this.ctx, (this.size * this.dpr) / 34);
     }
@@ -270,7 +275,7 @@ export class Renderer {
     }
     const x = sx / region.wedges.length;
     const y = sy / region.wedges.length;
-    const col = COLORS[region.color];
+    const col = theme().colors[region.color];
     this.popups.push({
       x,
       y,
@@ -397,6 +402,9 @@ export class Renderer {
     const H = this.canvas.height / this.dpr;
     ctx.fillStyle = BG;
     ctx.fillRect(0, 0, W, H);
+    // textures are anchored to the world origin, so a field of grass runs on seamlessly from tile to tile
+    const o = this.toScreen(0, 0);
+    this.skin = skinFor(ctx, o.x, o.y, this.size, this.dpr);
 
     ctx.save();
     const st = (this.now - this.shake.t0) / 400;
@@ -474,7 +482,7 @@ export class Renderer {
     const g = this.cell(k);
     const { x, y } = this.center(k);
     const fade = alpha < 1 ? { into: SLOT_EMPTY, amount: 1 - alpha } : undefined;
-    paintTile(this.ctx, x, y, tileOf(g), this.size * scale, tile, scored, this.patternsOn ? this.patterns : null, this.dpr, fade);
+    paintTile(this.ctx, x, y, tileOf(g), this.size * scale, tile, scored, this.skin!, this.patternsOn ? this.patterns : null, this.dpr, fade);
   }
 
   private drawZoneLines(game: Game): void {
@@ -651,19 +659,30 @@ function wedgeWorld(g: GridCell, w: number): Pt {
   return { x: g.x + ((a.x + b.x) / 2 - g.x) * 0.65, y: g.y + ((a.y + b.y) / 2 - g.y) * 0.65 };
 }
 
-/** Mix two #rrggbb colours: t=0 gives a, t=1 gives b. */
-function mix(a: string, b: string, t: number): string {
-  const pa = parseInt(a.slice(1), 16);
-  const pb = parseInt(b.slice(1), 16);
-  const ch = (sh: number) => {
-    const v = Math.round(((pa >> sh) & 255) * (1 - t) + ((pb >> sh) & 255) * t);
-    return v.toString(16).padStart(2, '0');
-  };
-  return `#${ch(16)}${ch(8)}${ch(0)}`;
+/** How much wedges whose region is still open are darkened. */
+const DIM = 0.26;
+
+/** Tile fills for the current theme: flat colours, or textures placed so that `unit` px = 1 world unit at (ox, oy). */
+interface Skin {
+  fills: (string | CanvasPattern)[];
+  /** Textured: draw texels as sharp pixels (they are big enough on screen). */
+  crisp: boolean | null;
 }
 
-/** Base colours darkened for wedges whose region is still open. */
-const DIMMED = COLORS.map((c) => mix(c.base, '#000000', 0.26));
+const texturePatterns = new WeakMap<CanvasRenderingContext2D, Map<Theme, CanvasPattern[]>>();
+
+function skinFor(ctx: CanvasRenderingContext2D, ox: number, oy: number, unit: number, dpr: number, t: Theme = theme()): Skin {
+  const imgs = textureImages(t);
+  if (!imgs) return { fills: t.colors.map((c: Swatch) => c.base), crisp: null };
+  let byTheme = texturePatterns.get(ctx);
+  if (!byTheme) texturePatterns.set(ctx, (byTheme = new Map()));
+  let pats = byTheme.get(t);
+  if (!pats) byTheme.set(t, (pats = imgs.map((im) => ctx.createPattern(im, 'repeat')!)));
+  const k = (unit * TEXTURE_SPAN) / imgs[0].width; // CSS px per texel
+  const m = new DOMMatrix().translate(ox, oy).scale(k);
+  for (const p of pats) p.setTransform(m);
+  return { fills: pats, crisp: k * dpr >= 2 };
+}
 
 /** Half the dark gap between neighbouring tiles, in world units (the same for every layout). */
 const HALF_GAP = 0.07;
@@ -764,7 +783,7 @@ function roundedPolyPath(ctx: CanvasRenderingContext2D, x: number, y: number, sh
   ctx.closePath();
 }
 
-/** Flat-coloured tile: one wedge per edge, clipped to the rounded cell shape. */
+/** A tile: one wedge per edge, clipped to the rounded cell shape, filled with the theme's colours or textures. */
 function paintTile(
   ctx: CanvasRenderingContext2D,
   x: number,
@@ -773,12 +792,14 @@ function paintTile(
   s: number,
   tile: Tile,
   scored: boolean[] | null,
+  skin: Skin,
   patterns: (CanvasPattern | null)[] | null,
   dpr: number,
   fade?: { into: string; amount: number },
 ): void {
   const n = shape.length;
   ctx.save();
+  if (skin.crisp !== null) ctx.imageSmoothingEnabled = !skin.crisp;
   roundedPolyPath(ctx, x, y, shape, s);
   ctx.clip();
   const big = s * 1.2; // wedges overshoot the rounded clip so the rim stays clean
@@ -786,24 +807,25 @@ function paintTile(
     const p = shape[((i % n) + n) % n];
     return { x: x + p.x * big, y: y + p.y * big };
   };
-  // Same-coloured neighbouring wedges are filled as one polygon, so no anti-aliasing seams show inside a colour.
-  const shade = (w: number) => {
-    let col = scored && !scored[w] ? DIMMED[tile[w]] : COLORS[tile[w]].base;
-    // ghosts are faded by mixing into the slot colour (opaque), so no alpha seams show
-    if (fade) col = mix(col, fade.into, fade.amount);
-    return col;
+  const wedge = (w: number) => {
+    const a = at(w);
+    const b = at(w + 1);
+    ctx.moveTo(x, y);
+    ctx.lineTo(a.x, a.y);
+    ctx.lineTo(b.x, b.y);
+    ctx.closePath();
   };
+  // Same-coloured neighbouring wedges are filled as one polygon, so no anti-aliasing seams show inside a colour.
   let start = 0;
-  while (start < n && shade(start) === shade((start + n - 1) % n)) start++;
+  while (start < n && tile[start] === tile[(start + n - 1) % n]) start++;
   if (start === n) {
-    ctx.fillStyle = shade(0);
+    ctx.fillStyle = skin.fills[tile[0]];
     ctx.fillRect(x - big * 2, y - big * 2, big * 4, big * 4);
   } else {
     for (let i = 0; i < n; ) {
       const w0 = (start + i) % n;
-      const col = shade(w0);
       let len = 1;
-      while (i + len < n && shade((start + i + len) % n) === col) len++;
+      while (i + len < n && tile[(start + i + len) % n] === tile[w0]) len++;
       ctx.beginPath();
       ctx.moveTo(x, y);
       for (let k = 0; k <= len; k++) {
@@ -811,29 +833,37 @@ function paintTile(
         ctx.lineTo(p.x, p.y);
       }
       ctx.closePath();
-      ctx.fillStyle = col;
+      ctx.fillStyle = skin.fills[tile[w0]];
       ctx.fill();
-      ctx.strokeStyle = col;
+      ctx.strokeStyle = skin.fills[tile[w0]];
       ctx.lineWidth = 1;
       ctx.stroke();
       i += len;
     }
   }
+  // Open (unscored) wedges are darkened, all in one fill so that no seams show between them.
+  if (scored && scored.some((v) => !v)) {
+    ctx.beginPath();
+    for (let w = 0; w < n; w++) if (!scored[w]) wedge(w);
+    ctx.fillStyle = `rgba(0,0,0,${DIM})`;
+    ctx.fill();
+  }
   if (patterns) {
     for (let w = 0; w < n; w++) {
       const pat = patterns[tile[w]];
       if (!pat) continue;
-      const a = at(w);
-      const b = at(w + 1);
       ctx.beginPath();
-      ctx.moveTo(x, y);
-      ctx.lineTo(a.x, a.y);
-      ctx.lineTo(b.x, b.y);
-      ctx.closePath();
+      wedge(w);
       pat.setTransform(new DOMMatrix().scale(1 / dpr));
       ctx.fillStyle = pat;
       ctx.fill();
     }
+  }
+  // ghosts fade towards the slot colour, over the whole tile at once
+  if (fade) {
+    ctx.globalAlpha = fade.amount;
+    ctx.fillStyle = fade.into;
+    ctx.fillRect(x - big * 2, y - big * 2, big * 4, big * 4);
   }
   ctx.restore();
 }
@@ -868,10 +898,10 @@ function iconCanvas(canvas: HTMLCanvasElement, layout: Layout, size?: number) {
 }
 
 /** Draw a tile into a small standalone canvas (the tray slots and the dragged copy). */
-export function drawTileIcon(canvas: HTMLCanvasElement, tile: Tile | null, layout: Layout, size?: number): void {
+export function drawTileIcon(canvas: HTMLCanvasElement, tile: Tile | null, layout: Layout, size?: number, look?: Theme): void {
   const { ctx, dpr, s, shape, x, y } = iconCanvas(canvas, layout, size);
   if (!tile) return;
-  paintTile(ctx, x, y, shape, s, tile, null, null, dpr);
+  paintTile(ctx, x, y, shape, s, tile, null, skinFor(ctx, x, y, s, dpr, look), null, dpr);
 }
 
 /** Tray icon for a special tile. */
@@ -880,7 +910,7 @@ export function drawSpecialIcon(canvas: HTMLCanvasElement, sp: Special, layout: 
   // symbols sit inside the shape's incircle
   const sym = s * inr;
   if (sp.kind === 'joker') {
-    paintTile(ctx, x, y, shape, s, [0, 1, 2, 3, 0, 2].slice(0, shape.length), null, null, dpr);
+    paintTile(ctx, x, y, shape, s, [0, 1, 2, 3, 0, 2].slice(0, shape.length), null, skinFor(ctx, x, y, s, dpr), null, dpr);
     // a white star: "fits anything"
     ctx.beginPath();
     for (let i = 0; i < 10; i++) {
@@ -895,7 +925,7 @@ export function drawSpecialIcon(canvas: HTMLCanvasElement, sp: Special, layout: 
     ctx.strokeStyle = '#0b0b0b';
     ctx.stroke();
   } else if (sp.tile) {
-    paintTile(ctx, x, y, shape, s, sp.tile, null, null, dpr);
+    paintTile(ctx, x, y, shape, s, sp.tile, null, skinFor(ctx, x, y, s, dpr), null, dpr);
     roundedPolyPath(ctx, x, y, shape, s * 0.9);
     ctx.lineWidth = Math.max(2, s * 0.09);
     ctx.strokeStyle = GOLD;
