@@ -519,6 +519,37 @@ export class Game {
     return this.commit(cell, tile);
   }
 
+  /**
+   * What placing `tile` on cell k would close, and for how many points (chain bonuses included), without changing
+   * the game. Used to preview a move while the tile is held over a spot.
+   */
+  preview(k: string, tile: Tile, gold = false): { regions: Array<{ color: number; wedges: WedgeRef[]; points: number }>; points: number } {
+    const cell = this.cells.get(k);
+    if (!cell || cell.tile) return { regions: [], points: 0 };
+    const wasGold = cell.gold;
+    cell.tile = tile;
+    cell.gold = gold;
+    const regions: Array<{ color: number; wedges: WedgeRef[]; points: number }> = [];
+    try {
+      const seen = new Set<string>();
+      for (let w = 0; w < cell.n; w++) {
+        if (seen.has(`${k}|${w}`)) continue;
+        const wedges = this.findRegion(k, w);
+        wedges.forEach(([ck, cw]) => seen.add(`${ck}|${cw}`));
+        if (this.isClosed(wedges)) regions.push({ color: tile[w], wedges, points: this.regionValue(wedges).points });
+      }
+    } finally {
+      cell.tile = null;
+      cell.gold = wasGold;
+    }
+    let points = regions.reduce((a, r) => a + r.points, 0);
+    if (regions.length) {
+      const multi = MULTI_BONUS + (this.opts.perks?.multiBonus ?? 0);
+      points += multi * (regions.length - 1) + Math.min(STREAK_BONUS_MAX, STREAK_BONUS * this.streak);
+    }
+    return { regions, points };
+  }
+
   /** Put a tile on the board, score closed regions, add chain bonuses, advance missions. */
   private commit(cell: Cell, tile: Tile): PlaceResult {
     cell.tile = tile;

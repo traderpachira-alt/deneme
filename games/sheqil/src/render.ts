@@ -29,7 +29,24 @@ interface Popup {
 
 interface Flash {
   wedges: Array<[string, number]>;
+  /** Per wedge: ms after t0 at which its flash starts, so the light sweeps out from the placed tile. */
+  delays: number[];
   t0: number;
+  end: number;
+}
+
+/** A placed tile: an expanding outline, and a glint on every edge that matched a neighbour. */
+interface Landing {
+  k: string;
+  edges: number[];
+  t0: number;
+}
+
+/** The regions the held tile would close on the spot it is snapped to, and the points it would score. */
+export interface MovePreview {
+  k: string;
+  regions: Array<{ color: number; wedges: Array<[string, number]>; points: number }>;
+  points: number;
 }
 
 /** A drop that did not fit: the cell, and its edges whose colours clash. */
@@ -57,6 +74,10 @@ const BG = '#0b0b0b';
 const SLOT_EMPTY = '#232323';
 const ACCENT = '#b9dc72';
 const GOLD = '#f2c14e';
+
+function easeOutCubic(t: number): number {
+  return 1 - Math.pow(1 - t, 3);
+}
 
 function easeOutBack(t: number): number {
   const c1 = 1.70158;
@@ -139,6 +160,10 @@ export class Renderer {
   private flashes: Flash[] = [];
   private banners: Banner[] = [];
   private rejects: Reject[] = [];
+  private landings: Landing[] = [];
+  private preview: MovePreview | null = null;
+  /** Screen-edge glow for chains: start time and strength (0..1). */
+  private glowFx = { t0: -1e9, power: 0 };
   private shake = { mag: 0, t0: 0 };
   private placedAt = new Map<string, number>();
   /** Frame time, set at the start of every draw. */
@@ -267,13 +292,57 @@ export class Renderer {
 
   // ---- effect triggers ----
 
-  tilePlaced(k: string): void {
-    this.placedAt.set(k, performance.now());
+  tilePlaced(game: Game, k: string): void {
+    const now = performance.now();
+    this.placedAt.set(k, now);
+    const cell = game.cells.get(k);
+    if (!cell) return;
+    const edges: number[] = [];
+    for (let e = 0; e < cell.n; e++) if (game.neighbour(cell, e)?.[0].tile) edges.push(e);
+    this.landings.push({ k, edges, t0: now });
+    // a puff of dust from the tile's corners
+    const g = cell.g;
+    const tint = theme().colors[cell.tile ? cell.tile[0] : 0].light;
+    for (let i = 0; i < g.poly.length; i++) {
+      const c = g.poly[i];
+      const dx = c.x - g.x;
+      const dy = c.y - g.y;
+      const len = Math.hypot(dx, dy) || 1;
+      for (let j = 0; j < 2; j++) {
+        const sp = (0.6 + Math.random() * 0.8) / 30;
+        this.particles.push({
+          x: g.x + dx * 0.9,
+          y: g.y + dy * 0.9,
+          vx: (dx / len) * sp + (Math.random() - 0.5) * 0.01,
+          vy: (dy / len) * sp + (Math.random() - 0.5) * 0.01,
+          life: 0,
+          max: 16 + Math.random() * 10,
+          color: j ? 'rgba(255,255,255,0.8)' : tint,
+          size: (1.2 + Math.random() * 1.6) / 30,
+        });
+      }
+    }
   }
 
-  regionClosed(game: Game, region: Region, order: number): void {
+  /** The held tile is over a spot (or over none): what it would close there. */
+  setPreview(p: MovePreview | null): void {
+    this.preview = p && p.regions.length ? p : null;
+  }
+
+  /** A soft glow around the screen edges for chains; stronger for longer chains. */
+  chainGlow(power: number): void {
+    this.glowFx = { t0: performance.now(), power: Math.max(0, Math.min(1, power)) };
+  }
+
+  regionClosed(game: Game, region: Region, order: number, origin?: string): void {
     const t0 = performance.now() + order * 140;
-    this.flashes.push({ wedges: region.wedges, t0 });
+    const o = origin ? game.cells.get(origin)?.g : undefined;
+    const delays = region.wedges.map(([k, w]) => {
+      if (!o) return 0;
+      const p = wedgeWorld(game.cells.get(k)!.g, w);
+      return Math.hypot(p.x - o.x, p.y - o.y) * 55;
+    });
+    this.flashes.push({ wedges: region.wedges, delays, t0, end: t0 + Math.max(0, ...delays) + 600 });
     let sx = 0;
     let sy = 0;
     for (const [k, w] of region.wedges) {
@@ -400,7 +469,7 @@ export class Renderer {
 
   // ---- drawing ----
 
-  draw(game: Game, ghosts: Ghost[], target: string | null): void {
+  draw(game: Game, ghosts: Ghost[], target: string | null, dragging = ghosts.length > 0): void {
     const ctx = this.ctx;
     this.ensureSize(game);
     this.now = performance.now();
@@ -431,15 +500,117 @@ export class Renderer {
       if (c.gold) this.goldRim(c.k, sc);
       if (c.bonus) this.bonusTag(c);
     }
-    this.drawLandmarks(game, ghosts.length > 0);
+    this.drawLandings();
+    this.drawLandmarks(game, dragging);
     this.drawFlashes(game);
-    this.drawClouds(game, ghosts.length > 0);
+    this.drawClouds(game, dragging);
     this.drawGhosts(ghosts, target);
+    if (dragging && this.preview && this.preview.k === target) this.drawPreview(game, this.preview);
     this.drawRejects();
     this.drawParticles();
     this.drawPopups();
     ctx.restore();
+    this.drawGlow(W, H);
     this.drawBanners(W, H);
+  }
+
+  /** Expanding outline and edge glints of freshly placed tiles. */
+  private drawLandings(): void {
+    const ctx = this.ctx;
+    this.landings = this.landings.filter((l) => this.now - l.t0 < 520);
+    for (const l of this.landings) {
+      const t = (this.now - l.t0) / 520;
+      const g = this.cell(l.k);
+      const { x, y } = this.center(l.k);
+      ctx.save();
+      // ripple
+      ctx.globalAlpha = 0.55 * (1 - t);
+      roundedPolyPath(ctx, x, y, tileOf(g), this.size * (1 + 0.45 * easeOutCubic(t)));
+      ctx.lineWidth = Math.max(1.5, this.size * 0.05) * (1 - t * 0.6);
+      ctx.strokeStyle = '#ffffff';
+      ctx.stroke();
+      // glints on matched edges, a little after the tile lands
+      const e = Math.max(0, Math.min(1, (t - 0.15) / 0.85));
+      if (e > 0) {
+        ctx.globalAlpha = 0.9 * Math.sin(Math.PI * e);
+        ctx.lineCap = 'round';
+        ctx.lineWidth = Math.max(2, this.size * 0.07);
+        ctx.strokeStyle = '#fffbe6';
+        ctx.shadowColor = 'rgba(255,240,180,0.9)';
+        ctx.shadowBlur = this.size * 0.3;
+        const n = g.poly.length;
+        for (const ed of l.edges) {
+          const p = this.toScreen(g.poly[ed].x, g.poly[ed].y);
+          const q = this.toScreen(g.poly[(ed + 1) % n].x, g.poly[(ed + 1) % n].y);
+          const ix = (q.x - p.x) * 0.18;
+          const iy = (q.y - p.y) * 0.18;
+          ctx.beginPath();
+          ctx.moveTo(p.x + ix, p.y + iy);
+          ctx.lineTo(q.x - ix, q.y - iy);
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
+    }
+  }
+
+  /** Regions the held tile would close: lit in their colour, with the points the move would score. */
+  private drawPreview(game: Game, pv: MovePreview): void {
+    const ctx = this.ctx;
+    const pulse = 0.5 + 0.5 * Math.sin(this.now / 180);
+    ctx.save();
+    for (const r of pv.regions) {
+      ctx.fillStyle = theme().colors[r.color].light;
+      ctx.globalAlpha = 0.22 + 0.22 * pulse;
+      for (const [k, w] of r.wedges) {
+        const cell = game.cells.get(k);
+        if (!cell) continue;
+        const g = cell.g;
+        const o = this.toScreen(g.x, g.y);
+        const a = this.toScreen(g.poly[w].x, g.poly[w].y);
+        const b = this.toScreen(g.poly[(w + 1) % g.poly.length].x, g.poly[(w + 1) % g.poly.length].y);
+        ctx.beginPath();
+        ctx.moveTo(o.x, o.y);
+        ctx.lineTo(a.x, a.y);
+        ctx.lineTo(b.x, b.y);
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
+    // points tag above the spot
+    const { x, y } = this.center(pv.k);
+    const fs = Math.max(13, Math.min(22, this.size * 0.45));
+    const text = `+${pv.points}`;
+    ctx.globalAlpha = 1;
+    ctx.font = `800 ${fs}px system-ui, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const tw = ctx.measureText(text).width + fs;
+    const ty = y - this.size * 1.15 - pulse * 2;
+    ctx.fillStyle = 'rgba(20,20,20,0.92)';
+    ctx.beginPath();
+    ctx.roundRect(x - tw / 2, ty - fs * 0.8, tw, fs * 1.6, fs * 0.8);
+    ctx.fill();
+    ctx.strokeStyle = ACCENT;
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.fillStyle = ACCENT;
+    ctx.fillText(text, x, ty + 1);
+    ctx.restore();
+  }
+
+  /** Chain glow: the screen edges light up in the accent colour and fade. */
+  private drawGlow(W: number, H: number): void {
+    const t = (this.now - this.glowFx.t0) / 900;
+    if (t < 0 || t >= 1 || this.glowFx.power <= 0) return;
+    const ctx = this.ctx;
+    const a = (t < 0.15 ? t / 0.15 : 1 - (t - 0.15) / 0.85) * (0.25 + 0.35 * this.glowFx.power);
+    const r = Math.hypot(W, H) / 2;
+    const grad = ctx.createRadialGradient(W / 2, H / 2, r * 0.55, W / 2, H / 2, r);
+    grad.addColorStop(0, 'rgba(185,220,114,0)');
+    grad.addColorStop(1, `rgba(185,220,114,${a})`);
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, W, H);
   }
 
   /** Ghost tiles on every spot where the dragged tile fits; the one it would drop on is solid. */
@@ -776,12 +947,15 @@ export class Renderer {
 
   private drawFlashes(game: Game): void {
     const ctx = this.ctx;
-    this.flashes = this.flashes.filter((f) => this.now - f.t0 < 600);
+    this.flashes = this.flashes.filter((f) => this.now < f.end);
     for (const f of this.flashes) {
-      const t = (this.now - f.t0) / 600;
-      if (t < 0) continue;
-      ctx.fillStyle = `rgba(255,255,255,${0.75 * (1 - t)})`;
-      for (const [k, w] of f.wedges) {
+      for (let i = 0; i < f.wedges.length; i++) {
+        const t = (this.now - f.t0 - f.delays[i]) / 600;
+        if (t < 0 || t >= 1) continue;
+        // quick rise, slow fade
+        const al = t < 0.12 ? t / 0.12 : 1 - (t - 0.12) / 0.88;
+        ctx.fillStyle = `rgba(255,255,255,${0.8 * al})`;
+        const [k, w] = f.wedges[i];
         const g = game.cells.get(k)!.g;
         const o = this.toScreen(g.x, g.y);
         const a = this.toScreen(g.poly[w].x, g.poly[w].y);

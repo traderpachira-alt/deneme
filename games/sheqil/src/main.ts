@@ -98,6 +98,8 @@ const dragEl = $('#drag');
 const dragCanvas = dragEl.querySelector('canvas')!;
 let slotFits = [true, true, true];
 let shownScore = 0;
+/** Show every spot the held tile fits (ghosts). Off: only the spot it would drop on. */
+let hintsOn = localStorage.getItem('sheqil.hints') !== '0';
 let busy = false; // a modal is open
 
 const fmt = (v: number) => (v === CONTINUE_VALUE ? '½' : String(v));
@@ -217,13 +219,41 @@ function refreshQuests(): void {
     .join('');
 }
 
+/** Tiles the tray showed last time, to spot newly dealt ones. */
+let dealt: (Tile | null)[] = [];
 function refreshSlots(): void {
   slotEls.forEach((el, i) => {
+    const t0 = game.slots[i];
+    if (dealt.length && t0 && dealt[i] !== t0) {
+      el.classList.remove('arrive');
+      void el.offsetWidth;
+      el.classList.add('arrive');
+    }
+    dealt[i] = t0;
     el.classList.toggle('selected', i === selected);
     el.classList.toggle('nofit', !slotFits[i]);
     const t = game.slots[i];
     drawTileIcon(el.querySelector('canvas')!, t ? rotateTile(t, rotations[i]) : null, game.layout);
   });
+}
+
+let scoreAnim = 0;
+/** The score rolls up to its new value instead of jumping. */
+function countScore(to: number): void {
+  cancelAnimationFrame(scoreAnim);
+  const from = Number(scoreEl.textContent) || 0;
+  if (to <= from || to - from < 2) {
+    scoreEl.textContent = String(to);
+    return;
+  }
+  const t0 = performance.now();
+  const dur = Math.min(900, 280 + (to - from) * 14);
+  const step = (now: number) => {
+    const t = Math.min(1, (now - t0) / dur);
+    scoreEl.textContent = String(Math.round(from + (to - from) * (1 - Math.pow(1 - t, 3))));
+    if (t < 1) scoreAnim = requestAnimationFrame(step);
+  };
+  scoreAnim = requestAnimationFrame(step);
 }
 
 function refreshHud(): void {
@@ -233,7 +263,7 @@ function refreshHud(): void {
     scoreEl.classList.add('pop');
   }
   shownScore = game.score;
-  scoreEl.textContent = String(game.score);
+  countScore(game.score);
   streakEl.hidden = game.streak < 2;
   streakEl.textContent = `Seri ${game.streak}`;
   if (mode === 'run') {
@@ -346,12 +376,24 @@ function useSpecial(i: number, k: string, rot: number): void {
   afterMove(res, k);
 }
 
+/** A short vibration where the device has one (Android); follows the sound switch. */
+function buzz(pattern: number | number[]): void {
+  if (sfx.isMuted()) return;
+  try {
+    navigator.vibrate?.(pattern);
+  } catch {
+    /* not allowed here */
+  }
+}
+
 /** Feedback after a tile landed: effects, chain bonus, missions, unlocks. */
 function afterMove(res: PlaceResult, k: string): void {
-  renderer.tilePlaced(k);
+  renderer.tilePlaced(game, k);
   sfx.place();
+  buzz(res.regions.length ? [10, 50, 16] : 8);
+  if (res.bonus > 0) renderer.chainGlow((res.regions.length - 1) * 0.35 + (res.streak - 1) * 0.15);
   res.regions.forEach((reg, i) => {
-    renderer.regionClosed(game, reg, i);
+    renderer.regionClosed(game, reg, i, k);
     sfx.region(reg.color, reg.cells.length, i);
   });
   if (res.bonus > 0) {
@@ -464,7 +506,7 @@ function showHelp(then?: () => void): void {
   showModal(
     `<h2>Nasıl oynanır?</h2>
      <ol class="steps">
-       <li><b>Sürükle, bırak.</b> Alttaki karolardan birini tahtaya sürükle. Sığdığı yerler soluk görünür.</li>
+       <li><b>Sürükle, bırak.</b> Alttaki karolardan birini tahtaya sürükle. Sığdığı yerler soluk görünür (menüden kapatılabilir). Karo bir bölgeyi kapatacaksa o bölge parlar ve kazanacağın puan yazar.</li>
        <li><b>Kenarlar eşleşsin.</b> Değen kenarların rengi aynı olmalı.</li>
        <li><b>Bölgeyi kapat.</b> Aynı renkli parçalar bölge olur. Bölgenin her kenarı başka bir karoya değince kapanır ve puan verir. Tahtanın sınırı kapatmaz.</li>
      </ol>
@@ -694,6 +736,7 @@ function updateDrag(): void {
   dragEl.style.transform = `translate(${cx}px, ${cy}px) translate(-50%, -50%)`;
   const t = renderer.snapTarget(drag.ghosts, cx, cy);
   if (t?.k !== drag.target?.k && t) sfx.snap();
+  if (t !== drag.target) renderer.setPreview(t ? { k: t.k, ...game.preview(t.k, t.tile, !!t.gold) } : null);
   drag.target = t;
   dragEl.classList.toggle('snapped', !!t);
 }
@@ -739,6 +782,7 @@ function explainDrop(d: Drag): void {
 
 function cancelDrag(): void {
   drag = null;
+  renderer.setPreview(null);
   dragEl.hidden = true;
   document.querySelectorAll('.lifted, .pressed').forEach((el) => el.classList.remove('lifted', 'pressed'));
 }
@@ -887,6 +931,7 @@ const svg = (body: string) => `<svg viewBox="0 0 24 24" aria-hidden="true">${bod
 const ICON = {
   help: $('#btn-help').innerHTML,
   sound: svg(`${SPEAKER}<path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/>`),
+  hint: svg('<path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.6 10.8c.7.6 1.1 1.3 1.1 2.2h5c0-.9.4-1.6 1.1-2.2A6 6 0 0 0 12 3z"/>'),
   eye: svg('<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/>'),
   new: svg('<path d="M20 12a8 8 0 1 1-2.4-5.7"/><path d="M20 4v5h-5"/>'),
   end: svg('<path d="M6 21V4"/><path d="M6 4h11l-2.5 4L17 12H6"/>'),
@@ -934,6 +979,7 @@ function showMenu(): void {
      <h3>Ayarlar</h3>
      <div class="m-group">
        ${sw('m-sound', ICON.sound, 'Ses', !sfx.isMuted(), '#3d8bd4')}
+       ${sw('m-hints', ICON.hint, 'Uygun yerleri göster', hintsOn, '#d0a21c')}
        ${sw('m-patterns', ICON.eye, 'Renk körü desenleri', renderer.patternsOn, '#8a63c9')}
      </div>
      <h3>Oyun</h3>
@@ -977,6 +1023,11 @@ function showMenu(): void {
   toggle('m-sound', () => {
     sfx.toggle();
     return !sfx.isMuted();
+  });
+  toggle('m-hints', () => {
+    hintsOn = !hintsOn;
+    localStorage.setItem('sheqil.hints', hintsOn ? '1' : '0');
+    return hintsOn;
   });
   toggle('m-patterns', () => {
     renderer.patternsOn = !renderer.patternsOn;
@@ -1053,7 +1104,10 @@ if (!localStorage.getItem('sheqil.seenHelp')) showHelp(askShape);
 else askShape();
 
 function frame(): void {
-  renderer.draw(game, drag?.started ? drag.ghosts : [], drag?.target?.k ?? null);
+  const held = !!drag?.started;
+  const target = drag?.target ?? null;
+  const ghosts = !held ? [] : hintsOn ? drag!.ghosts : target ? [target] : [];
+  renderer.draw(game, ghosts, target?.k ?? null, held);
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
