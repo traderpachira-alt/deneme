@@ -1,6 +1,6 @@
 # Sheqil
 
-Karo eşleştirme bulmacası: altıgen, kare, üçgen, baklava ve kare + üçgen tahta düzenleri; serbest oyun, günlük meydan okuma ve sefer (seviyeli) modu. Kurallar ve tasarım için: [TASARIM.md](TASARIM.md).
+Karo eşleştirme bulmacası: 15 bölüm, beş karo şekli (üçgen, kare, altıgen, baklava, kare + üçgen), her bölümde bir hedef puan ve üç yıldız. Kurallar ve tasarım için: [TASARIM.md](TASARIM.md).
 
 ```bash
 npm install
@@ -8,7 +8,7 @@ npm run dev        # http://localhost:5173
 npm run build      # dist/
 npm run sim        # botlarla denge simülasyonu
 npm run sim -- 60 - square   # 60 oyun, kare düzen (hex | square | tri | rhomb | snub)
-npx tsx scripts/sim-run.ts 40 8   # sefer: 40 sefer, 8 seviye, seviye geçme oranları
+npx tsx scripts/sim-levels.ts 100   # her bölümün skor dağılımı ve yıldız eşikleri
 ```
 
 ## Simge

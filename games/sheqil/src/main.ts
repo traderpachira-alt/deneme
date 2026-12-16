@@ -1,8 +1,8 @@
 import { sfx } from './audio';
-import { BIG_MULTIPLIER, CONTINUE_VALUE, DISCARD_COST, Game, MULTI_BONUS, STREAK_BONUS, UNLOCK_THRESHOLD, type GameOptions, type Perks, type PlaceResult } from './game';
-import { dailyDef, levelDef, levelTarget, perkChoices, PERKS, type DailyDef, type Mode } from './modes';
+import { BIG_MULTIPLIER, CONTINUE_VALUE, DISCARD_COST, Game, MULTI_BONUS, STREAK_BONUS, UNLOCK_THRESHOLD, type GameOptions, type PlaceResult } from './game';
+import { isOpen, LEVELS, loadProgress, nextLevel, passed, saveProgress, SHAPE_ORDER, starsFor, STEP_NAMES, totalBest, totalStars, type LevelDef } from './levels';
 import { SPECIAL_INFO } from './quests';
-import { getLayout, GRID_KINDS, LAYOUT_NAMES, type GridKind } from './grid';
+import { getLayout, LAYOUT_NAMES, type GridKind } from './grid';
 import { drawClusterIcon, drawSpecialIcon, drawTileIcon, iconUnit, Renderer, type Ghost } from './render';
 import { randomSeed } from './rng';
 import { COLORS, rotateTile, type Tile } from './tiles';
@@ -25,46 +25,14 @@ const specialsEl = $('#specials');
 const streakEl = $('#streak');
 
 const renderer = new Renderer(canvas);
-const isKind = (v: string | null): v is GridKind => GRID_KINDS.includes(v as GridKind);
-/** Board layout of the current game; new games keep the last one chosen. */
-let kind: GridKind = 'hex';
-/** Best scores are kept per layout. Scores count colour slices (1 point each) since v0.11, so records start afresh under new keys. */
-const bestKeyFor = (k: GridKind) => `sheqil.best3.${k}`;
-const bestKey = () => (mode === 'daily' ? `sheqil.daily.${daily!.date}` : bestKeyFor(kind));
+/** Board layout of the current level. */
+let kind: GridKind = 'tri';
 
-/** Free game, the daily board, or a level of a run. */
-let mode: Mode = 'free';
-let daily: DailyDef | null = null;
-
-/** A run ("Sefer"): levels in a row; it is saved, so a reload can pick it up at the start of its level. */
-interface RunState {
-  seed: string;
-  level: number;
-  /** Points of the levels passed so far. */
-  total: number;
-  perks: Perks;
-  taken: string[];
-}
-let run: RunState | null = null;
-let target = 0;
-let targetHit = false;
-const RUN_KEY = 'sheqil.run.current';
-const RUN_BEST_KEY = 'sheqil.run.best';
-const loadRun = (): RunState | null => {
-  try {
-    return JSON.parse(localStorage.getItem(RUN_KEY) ?? 'null') as RunState | null;
-  } catch {
-    return null;
-  }
-};
-const saveRun = () => (run ? localStorage.setItem(RUN_KEY, JSON.stringify(run)) : localStorage.removeItem(RUN_KEY));
-const runBest = (): { levels: number; total: number } => {
-  try {
-    return JSON.parse(localStorage.getItem(RUN_BEST_KEY) ?? '') as { levels: number; total: number };
-  } catch {
-    return { levels: 0, total: 0 };
-  }
-};
+/** The level being played, and the player's best score on every level. */
+let level: LevelDef = LEVELS[0];
+let progress = loadProgress();
+/** Star thresholds already announced in this game (0 = none, 1 = the target, …). */
+let announced = 0;
 
 let game: Game;
 let selected = 0;
@@ -104,55 +72,18 @@ let busy = false; // a modal is open
 
 const fmt = (v: number) => (v === CONTINUE_VALUE ? '½' : String(v));
 
+/** Best score on the current level. */
 function best(): number {
-  return Number(localStorage.getItem(bestKey()) ?? 0);
+  return progress.best[level.n] ?? 0;
 }
 
-/** A free game (the layout's record counts). */
-function newGame(seed = randomSeed(), grid: GridKind = kind): void {
-  mode = 'free';
-  daily = null;
-  localStorage.setItem('sheqil.grid', grid);
-  startGame(seed, grid);
-  setUrl(seed, grid);
-}
-
-/** Free games keep their seed and layout in the address, so a link replays the same game. */
-function setUrl(seed?: string, grid?: GridKind): void {
-  const url = new URL(location.href);
-  if (seed) url.searchParams.set('seed', seed);
-  else url.searchParams.delete('seed');
-  if (!grid || grid === 'hex') url.searchParams.delete('grid');
-  else url.searchParams.set('grid', grid);
-  history.replaceState(null, '', url);
-}
-
-/** Today's board: the same for everyone, no "continue", a record per day. */
-function startDaily(): void {
-  mode = 'daily';
-  daily = dailyDef();
-  startGame(daily.seed, daily.kind, daily.opts);
-  setUrl();
-  renderer.banner(`Günlük · ${daily.label} · ${LAYOUT_NAMES[kind]}`);
-}
-
-function startRun(resume: boolean): void {
-  run = (resume && loadRun()) || { seed: randomSeed(), level: 1, total: 0, perks: {}, taken: [] };
-  startLevel();
-}
-
-function startLevel(): void {
-  if (!run) return;
-  mode = 'run';
-  daily = null;
-  saveRun();
-  const def = levelDef(run.seed, run.level, run.perks);
-  startGame(def.seed, def.kind, def.opts);
-  target = levelTarget(game, run.level);
-  targetHit = false;
-  setUrl();
-  refreshHud();
-  renderer.banner(`Seviye ${run.level} · ${LAYOUT_NAMES[kind]} · hedef ${target}`);
+/** Start (or restart) a level with a fresh tile order. */
+function startLevel(l: LevelDef, seed = randomSeed()): void {
+  level = l;
+  announced = 0;
+  localStorage.setItem('sheqil.level', String(l.n));
+  startGame(seed, l.kind, l.opts);
+  renderer.banner(`Bölüm ${l.n} · ${LAYOUT_NAMES[l.kind]} · hedef ${l.stars[0]}`);
 }
 
 function startGame(seed: string, grid: GridKind, opts: GameOptions = {}): void {
@@ -266,22 +197,20 @@ function refreshHud(): void {
   countScore(game.score);
   streakEl.hidden = game.streak < 2;
   streakEl.textContent = `Seri ${game.streak}`;
-  if (mode === 'run') {
-    bestLabelEl.textContent = 'Hedef';
-    bestEl.textContent = String(target);
-  } else {
-    bestLabelEl.textContent = mode === 'daily' ? 'Bugün' : 'En iyi';
-    bestEl.textContent = String(Math.max(best(), 0));
-  }
-  scoreEl.parentElement!.classList.toggle('reached', mode === 'run' && game.score >= target);
+  // the next goal: the target, then the second and third star, then the record
+  const s = game.score;
+  const [t1, t2, t3] = level.stars;
+  const [label, value] = s < t1 ? ['Hedef', t1] : s < t2 ? ['★★ için', t2] : s < t3 ? ['★★★ için', t3] : ['Rekor', Math.max(best(), s)];
+  bestLabelEl.textContent = label;
+  bestEl.textContent = String(value);
+  scoreEl.parentElement!.classList.toggle('reached', s >= t1);
 
-  const stuck = !game.finished && !game.isBoardFull() && !slotFits.some(Boolean) && game.tilesLeft !== 0;
-  const cost = stuck ? 0 : (game.opts.perks?.discardCost ?? DISCARD_COST);
+  const stuck = !game.finished && !game.isBoardFull() && !slotFits.some(Boolean);
+  const cost = stuck ? 0 : DISCARD_COST;
   discardCostEl.textContent = cost ? `−${cost}` : 'ücretsiz';
   statusEl.classList.toggle('warn', stuck);
-  const prefix = mode === 'run' && game.tilesLeft !== null ? `Seviye ${run?.level} · ${game.tilesLeft} karo kaldı · ` : '';
-  if (game.finished) statusEl.textContent = 'Oyun bitti.';
-  else if (game.tilesLeft === 0) statusEl.textContent = 'Karolar bitti.';
+  const prefix = `Bölüm ${level.n}/${LEVELS.length} · `;
+  if (game.finished) statusEl.textContent = 'Bölüm bitti.';
   else if (game.isBoardFull()) statusEl.textContent = 'Tahta doldu!';
   else if (stuck) statusEl.textContent = 'Hiçbir karo sığmıyor: "Değiştir" şimdi ücretsiz ve sığan bir karo getirir.';
   else {
@@ -417,19 +346,19 @@ function afterMove(res: PlaceResult, k: string): void {
       sfx.unlock();
     }, delay);
   }
-  if (mode !== 'run' && game.score > best()) localStorage.setItem(bestKey(), String(game.score));
   renderer.frameShape(game);
   refresh();
-  if (mode === 'run') {
-    if (!targetHit && game.score >= target) {
-      targetHit = true;
-      setTimeout(() => {
-        renderer.banner(game.tilesLeft ? 'Hedef tamam! Kalan karolar ek puan' : 'Hedef tamam!');
-        sfx.fanfare();
-      }, delay + 300);
-    }
-    if (game.outOfPlay) setTimeout(levelEnd, 1300);
-  } else if (res.boardFull) setTimeout(mode === 'daily' ? finishDaily : boardFull, 1100);
+  // the target and each star are announced once, as the score passes them
+  const reached = starsFor(level, game.score);
+  if (reached > announced) {
+    const text = announced === 0 ? (reached > 1 ? `Hedef tamam! ${'★'.repeat(reached)}` : 'Hedef tamam!') : `${'★'.repeat(reached)} yıldız!`;
+    announced = reached;
+    setTimeout(() => {
+      renderer.banner(text);
+      sfx.fanfare();
+    }, delay + 300);
+  }
+  if (game.outOfPlay) setTimeout(levelEnd, 1300);
 }
 
 function discard(): void {
@@ -516,7 +445,6 @@ function showHelp(then?: () => void): void {
      <ul>
        <li>Halkalar sırayla açılır: içteki %${Math.round(UNLOCK_THRESHOLD * 100)} dolunca dıştaki açılır.</li>
        <li><b>Zincir:</b> tek karoyla ikinci bölge +${MULTI_BONUS}. Art arda kapanışlar seri yapar: +${STREAK_BONUS}/seri.</li>
-       <li>Tahta dolunca <b>devam</b> edebilirsin: yeni dış halka ×½ değerinde.</li>
        <li><b>Değiştir</b> seçili karoyu atar (−${DISCARD_COST}). Hiçbir karo sığmıyorsa ücretsiz.</li>
      </ul>
      <h3>Tahta</h3>
@@ -525,11 +453,11 @@ function showHelp(then?: () => void): void {
        <li><b>×2 hücre:</b> oraya koyduğun karonun dilimleri 2 kat puan verir.</li>
        <li><b>Kare + üçgen</b> tahtada kareler kare, üçgenler üçgen boşluklara oturur.</li>
      </ul>
-     <h3>Oyun türleri</h3>
+     <h3>Bölümler</h3>
      <ul>
-       <li><b>Günlük:</b> her gün herkese aynı tahta ve aynı karo sırası. Tahta dolunca biter.</li>
-       <li><b>Sefer:</b> her seviyede sınırlı karo ve bir puan hedefi var. Hedefe ulaşırsan bir ödül seçip sonraki seviyeye geçersin, ulaşamazsan sefer biter.</li>
-       <li><b>Serbest:</b> istediğin şekilde, tahta dolunca istersen devam.</li>
+       <li>Oyun ${LEVELS.length} bölüm: ${SHAPE_ORDER.map((k) => LAYOUT_NAMES[k].toLowerCase()).join(', ')} karolarla, her şekilde 3 bölüm (küçük tahta, tam tahta, kayalar ve ×2 hücreler).</li>
+       <li>Tahta dolunca bölüm biter. <b>Hedef</b> puana ulaşırsan sonraki bölüm açılır. Daha yüksek puanlar ★★ ve ★★★ getirir.</li>
+       <li>Bölümleri istediğin kadar yeniden oynayıp rekorunu ve yıldızlarını artırabilirsin.</li>
      </ul>
      <h3>Görevler</h3>
      <p>Üstte hep 3 görev var. Biten görev özel bir karo verir:</p>
@@ -541,150 +469,48 @@ function showHelp(then?: () => void): void {
        touch
          ? 'Karoya dokunursan döner. Bıraktığında karo, sığdığı yöne kendiliğinden döner.'
          : 'Karoya tıklayınca ya da R tuşu / fare tekerleğiyle döner. Bıraktığında karo sığdığı yöne kendiliğinden döner.'
-     } Oyun açılırken dört şekilden birini seçersin: altıgen, kare, üçgen, baklava. Baklava sadece ters dönebilir (180°).</p>`,
+     } Baklava sadece ters dönebilir (180°).</p>`,
     [{ label: 'Oyna', primary: true, action: () => then?.() }],
     { dismissible: !then },
   );
 }
 
-function boardFull(): void {
-  sfx.fanfare();
-  showModal(
-    `<h2>Tahta doldu!</h2>
-     <div class="big">${game.score}</div>
-     <p>${game.regionsClosed} bölge kapandı, en büyüğü ${game.bestRegion} puan.
-     ${openCount() ? `<b>${openCount()} bölge</b> sınıra değdiği için açık kaldı.` : ''}</p>
-     <p class="muted">Devam edersen bu düzen kalır ve etrafına yeni bir halka eklenir. Sınırdaki açık bölgeleri orada kapatabilirsin. Yeni halkadaki karolar ×½ değerinde.</p>`,
-    [
-      { label: 'Bitir', action: finish, primary: !game.canContinue() },
-      ...(game.canContinue() ? [{
-        label: 'Devam et (×½ halka)',
-        primary: true,
-        action: () => {
-          const z = game.continueGame();
-          renderer.resize(game);
-          renderer.banner(`${z.name} açıldı: ×${fmt(z.value)}`);
-          sfx.unlock();
-          refresh();
-        },
-      }] : []),
-    ],
-  );
-}
+const starRow = (n: number) => `<div class="stars">${[0, 1, 2].map((i) => `<i class="${i < n ? 'on' : ''}">★</i>`).join('')}</div>`;
 
-function openCount(): number {
-  return game.openRegions().length;
-}
-
-function finish(): void {
-  game.finish();
-  const prevBest = best();
-  const record = game.score > prevBest || (game.score === prevBest && game.score > 0);
-  if (game.score > prevBest) localStorage.setItem(bestKey(), String(game.score));
-  refresh();
-  showModal(
-    `<h2>${record ? 'Yeni rekor!' : 'Oyun bitti'}</h2>
-     <div class="big">${game.score}</div>
-     <p>${game.turn} karo yerleştirdin, ${game.regionsClosed} bölge kapattın, ${openCount()} bölge açık kaldı. En büyük bölge: ${game.bestRegion} puan.
-     ${game.continued ? `Devam: ${game.continued} kez.` : ''}</p>
-     <p class="muted">Tohum: <b>${game.seed}</b>. Aynı tohum aynı karo sırasını verir (adres çubuğundaki ?seed=).</p>`,
-    [
-      { label: 'Aynı tohumla tekrar', action: () => newGame(game.seed) },
-      { label: 'Ana ekran', action: () => chooseLayout(true) },
-      { label: 'Yeni oyun', primary: true, action: () => newGame() },
-    ],
-  );
-}
-
-/** The daily board is over: today's record and a result to share. */
-function finishDaily(): void {
-  if (!daily) return finish();
-  game.finish();
-  // the record is written as the score grows, so a score equal to it is today's record
-  const prev = best();
-  const record = game.score >= prev && game.score > 0;
-  if (game.score > prev) localStorage.setItem(bestKey(), String(game.score));
-  refresh();
-  sfx.fanfare();
-  const d = daily;
-  const text = `Sheqil · Günlük ${d.label} · ${LAYOUT_NAMES[kind]}\n${game.score} puan · ${game.regionsClosed} bölge · en büyüğü ${game.bestRegion}\n${location.origin}${location.pathname}`;
-  showModal(
-    `<h2>${record ? 'Bugünün rekoru!' : 'Günlük bitti'}</h2>
-     <div class="big">${game.score}</div>
-     <p>${d.label} · ${LAYOUT_NAMES[kind]}. ${game.regionsClosed} bölge kapattın, en büyüğü ${game.bestRegion} puan.
-     ${record ? '' : `Bugünkü en iyin: <b>${prev}</b>.`}</p>
-     <p class="muted">Herkes bugün aynı tahtayla, aynı karo sırasıyla oynuyor. Yarın yeni bir tahta gelir.</p>`,
-    [
-      { label: 'Ana ekran', action: () => chooseLayout(true) },
-      { label: 'Tekrar dene', action: startDaily },
-      { label: 'Paylaş', primary: true, action: () => share(text) },
-    ],
-  );
-}
-
-async function share(text: string): Promise<void> {
-  try {
-    if (navigator.share) await navigator.share({ text });
-    else {
-      await navigator.clipboard.writeText(text);
-      renderer.banner('Sonuç panoya kopyalandı');
-    }
-  } catch {
-    /* the user closed the share sheet */
-  }
-}
-
-/** A run level is over (tiles used up, board full or ended by hand): pass and pick a perk, or the run ends. */
+/** The level is over (board full, or ended from the menu): stars, record, and the way on. */
 function levelEnd(): void {
-  if (!run || game.finished) return;
+  if (game.finished) return;
   game.finish();
   refresh();
-  const passed = game.score >= target;
-  run.total += game.score;
-  if (!passed) {
-    const levels = run.level - 1;
-    const prev = runBest();
-    const record = levels > prev.levels || (levels === prev.levels && run.total > prev.total);
-    if (record) localStorage.setItem(RUN_BEST_KEY, JSON.stringify({ levels, total: run.total }));
-    const total = run.total;
-    run = null;
-    saveRun();
-    sfx.fail();
-    showModal(
-      `<h2>${record ? 'Yeni sefer rekoru!' : 'Sefer bitti'}</h2>
-       <div class="big">${levels} seviye</div>
-       <p>Bu seviyede ${game.score}/${target} puan yaptın. Toplam ${total} puan.</p>
-       <p class="muted">En iyi seferin: ${Math.max(levels, prev.levels)} seviye.</p>`,
-      [
-        { label: 'Ana ekran', action: () => chooseLayout(true) },
-        { label: 'Yeni sefer', primary: true, action: () => startRun(false) },
-      ],
-    );
-    return;
+  const l = level;
+  const prev = best();
+  const record = game.score > prev;
+  const wasPassed = passed(progress, l);
+  if (record) {
+    progress.best[l.n] = game.score;
+    saveProgress(progress);
   }
-  sfx.fanfare();
-  const choices = perkChoices(run.seed, run.level, run.taken);
-  const cards = choices
-    .map((p) => `<button type="button" class="perk" data-perk="${p.id}"><b>${p.name}</b><span>${p.desc}</span></button>`)
-    .join('');
-  const owned = run.taken.map((id) => PERKS.find((p) => p.id === id)?.name).filter(Boolean);
+  const stars = starsFor(l, game.score);
+  const ok = stars > 0;
+  const next = LEVELS[l.n];
+  const newShape = ok && !wasPassed && next && next.kind !== l.kind;
+  const allDone = ok && !next;
+  if (ok) sfx.fanfare();
+  else sfx.fail();
+  const title = allDone ? 'Bütün bölümler tamam!' : ok ? (record && prev ? 'Yeni rekor!' : 'Bölüm geçildi!') : 'Hedefe ulaşamadın';
   showModal(
-    `<h2>Seviye ${run.level} geçildi!</h2>
-     <div class="big">${game.score}<small> / ${target}</small></div>
-     <p>Toplam ${run.total} puan. Sonraki seviye için bir ödül seç:</p>
-     <div class="perks">${cards}</div>
-     ${owned.length ? `<p class="muted">Ödüllerin: ${owned.join(', ')}</p>` : ''}`,
-    [],
-  );
-  modalBody.querySelectorAll<HTMLButtonElement>('.perk').forEach((b) =>
-    b.addEventListener('click', () => {
-      const p = PERKS.find((x) => x.id === b.dataset.perk)!;
-      run!.perks = p.apply(run!.perks);
-      run!.taken.push(p.id);
-      run!.level++;
-      closeModal();
-      startLevel();
-    }),
+    `<h2>${title}</h2>
+     ${starRow(stars)}
+     <div class="big">${game.score}<small> / ${l.stars[0]}</small></div>
+     <p>Bölüm ${l.n} · ${LAYOUT_NAMES[l.kind]} · ${STEP_NAMES[l.step - 1]}. ${game.regionsClosed} bölge kapattın, en büyüğü ${game.bestRegion} puan.</p>
+     <p class="muted">★ ${l.stars[0]} · ★★ ${l.stars[1]} · ★★★ ${l.stars[2]}${prev && !record ? ` · en iyin ${prev}` : ''}</p>
+     ${newShape ? `<p class="unlock">Yeni şekil açıldı: <b>${LAYOUT_NAMES[next.kind]}</b></p>` : ''}
+     ${allDone ? `<p>Toplam <b>${totalStars(progress)}/${LEVELS.length * 3}</b> yıldız, ${totalBest(progress)} puan. Yıldızları tamamlamak için bölümleri yeniden oynayabilirsin.</p>` : ''}`,
+    [
+      { label: 'Bölümler', action: () => showLevels(false) },
+      { label: 'Tekrar oyna', primary: !ok || !next, action: () => startLevel(l) },
+      ...(ok && next ? [{ label: 'Sonraki bölüm', primary: true, action: () => startLevel(next) }] : []),
+    ],
   );
 }
 
@@ -828,7 +654,6 @@ window.addEventListener(
 $('#btn-discard').addEventListener('click', discard);
 $('#btn-help').addEventListener('click', () => showHelp());
 /** A sample tile per layout, so the picker shows each shape in the game's colours. */
-const PICK_ICON = 64;
 const SAMPLE: Record<GridKind, Tile> = {
   hex: [0, 0, 1, 2, 2, 3],
   square: [0, 1, 2, 3],
@@ -837,90 +662,60 @@ const SAMPLE: Record<GridKind, Tile> = {
   snub: [0, 1, 2, 3],
 };
 
-/** "6 kenar", plus how the tile can turn when it cannot turn freely. */
-function turnText(k: GridKind): string {
-  const l = getLayout(k);
-  if (l.shapes.size > 1) return `${[...l.shapes.keys()].sort().join(' ve ')} kenar`;
-  const r = l.rotations.length;
-  return `${l.edges} kenar${r === 1 ? ' · dönmez' : r < l.edges ? ` · ${r} yön` : ''}`;
-}
-
 /**
- * Home: the daily board, a run, or a free game on one of the layouts. At launch a tap starts right away; from the
- * menu too (the running game is lost, which the sheet says).
+ * Home: the 15 levels, five shapes in rows of three. Locked levels show a lock; played ones their stars.
+ * From the menu it can be closed again; starting a level there drops the one being played.
  */
-function chooseLayout(launch: boolean): void {
-  const cards = GRID_KINDS.map(
-    (k) => `<button type="button" class="layout-pick${mode === 'free' && k === kind ? ' on' : ''}" data-kind="${k}">
-      <canvas></canvas><span>${LAYOUT_NAMES[k]}</span><em>${turnText(k)}</em><em>rekor ${Number(localStorage.getItem(bestKeyFor(k)) ?? 0)}</em></button>`,
-  ).join('');
-  const d = dailyDef();
-  const dBest = Number(localStorage.getItem(`sheqil.daily.${d.date}`) ?? 0);
-  const saved = loadRun();
-  const rb = runBest();
+function showLevels(launch: boolean): void {
+  progress = loadProgress();
+  const rows = SHAPE_ORDER.map((k) => {
+    const ls = LEVELS.filter((l) => l.kind === k);
+    const open = isOpen(progress, ls[0]);
+    const cells = ls
+      .map((l) => {
+        const o = isOpen(progress, l);
+        const b = progress.best[l.n] ?? 0;
+        const st = starsFor(l, b);
+        return `<button type="button" class="lv${o ? '' : ' locked'}${l.n === level.n && !launch ? ' on' : ''}" data-n="${l.n}" ${o ? '' : 'disabled'}>
+          <b>${l.n}</b>${o ? `<span class="lv-stars">${[0, 1, 2].map((i) => `<i class="${i < st ? 'on' : ''}">★</i>`).join('')}</span><em>${b ? b : STEP_NAMES[l.step - 1]}</em>` : `<span class="lv-lock">${ICON.lock}</span>`}</button>`;
+      })
+      .join('');
+    return `<div class="lv-row${open ? '' : ' locked'}"><div class="lv-shape"><canvas data-kind="${k}"></canvas><span>${LAYOUT_NAMES[k]}</span></div>${cells}</div>`;
+  }).join('');
+  const nx = nextLevel(progress);
   showModal(
-    `<h2>${launch ? 'Ne oynamak istersin?' : 'Yeni oyun'}</h2>
-     <div class="modes">
-       <button type="button" class="mode-card" data-mode="daily">
-         <i class="m-ico" style="--tint:#d08a1c">${ICON.calendar}</i>
-         <span><b>Günlük</b><em>${d.label} · ${LAYOUT_NAMES[d.kind]} · herkese aynı tahta</em></span>
-         <em class="mode-rec">${dBest ? `bugün ${dBest}` : 'yeni'}</em></button>
-       <button type="button" class="mode-card" data-mode="run">
-         <i class="m-ico" style="--tint:#8a63c9">${ICON.flag}</i>
-         <span><b>Sefer</b><em>${saved ? `Devam et: ${saved.level}. seviye · ${saved.total} puan` : 'Seviyeleri geç, her seviyede bir ödül seç'}</em></span>
-         <em class="mode-rec">${rb.levels ? `en iyi ${rb.levels}. sv` : ''}</em></button>
-       ${saved ? '<button type="button" class="link" data-mode="run-new">Yeni sefer başlat</button>' : ''}
-     </div>
-     <h3>Serbest oyun</h3>
-     <div class="layouts">${cards}</div>
-     ${launch ? '' : '<p class="muted">Şu anki oyun kaybolacak.</p>'}`,
-    launch ? [] : [{ label: 'Vazgeç', action: () => {} }],
+    `<h2>Bölümler</h2>
+     <p class="lv-total"><span>★ <b>${totalStars(progress)}</b>/${LEVELS.length * 3}</span><span>Toplam <b>${totalBest(progress)}</b> puan</span></p>
+     <div class="lv-map">${rows}</div>
+     ${launch ? '' : '<p class="muted">Yeni bir bölüme başlarsan şu anki bölüm kaybolur.</p>'}`,
+    [
+      ...(launch ? [] : [{ label: 'Vazgeç', action: () => {} }]),
+      { label: `Oyna: Bölüm ${nx.n}`, primary: true, action: () => startLevel(nx) },
+    ],
     { cls: 'picker', dismissible: !launch },
   );
-  const go = (f: () => void) => () => {
-    closeModal();
-    f();
-  };
-  modalBody.querySelector('[data-mode=daily]')!.addEventListener('click', go(startDaily));
-  modalBody.querySelector('[data-mode=run]')!.addEventListener('click', go(() => startRun(true)));
-  modalBody.querySelector('[data-mode=run-new]')?.addEventListener('click', go(() => startRun(false)));
-  modalBody.querySelectorAll<HTMLButtonElement>('.layout-pick').forEach((b) => {
-    const k = b.dataset.kind as GridKind;
-    const cv = b.querySelector('canvas')!;
-    const draw = () => (getLayout(k).shapes.size > 1 ? drawClusterIcon(cv, getLayout(k), PICK_ICON) : drawTileIcon(cv, SAMPLE[k], getLayout(k), PICK_ICON));
+  modalBody.querySelectorAll<HTMLCanvasElement>('.lv-shape canvas').forEach((cv) => {
+    const k = cv.dataset.kind as GridKind;
+    const draw = () => (getLayout(k).shapes.size > 1 ? drawClusterIcon(cv, getLayout(k), 40) : drawTileIcon(cv, SAMPLE[k], getLayout(k), 40));
     draw();
-    requestAnimationFrame(draw); // once more after the card has been laid out
-    b.addEventListener(
-      'click',
-      go(() => {
-        // at launch a shared link's free game is kept when its layout is picked
-        if (launch && mode === 'free' && k === kind && game.turn === 0) return;
-        newGame(launch ? game.seed : undefined, k);
-      }),
-    );
+    requestAnimationFrame(draw);
   });
+  modalBody.querySelectorAll<HTMLButtonElement>('.lv:not(.locked)').forEach((b) =>
+    b.addEventListener('click', () => {
+      closeModal();
+      startLevel(LEVELS[Number(b.dataset.n) - 1]);
+    }),
+  );
 }
 
 function askEnd(): void {
-  if (mode === 'run') {
-    if (game.finished) return;
-    const ok = game.score >= target;
-    return showModal(
-      `<h2>Seviyeyi bitir?</h2><p>${game.score}/${target} puan. ${ok ? 'Hedefe ulaştın: sonraki seviyeye geçersin.' : 'Hedefe ulaşmadın: sefer biter.'}</p>`,
-      [
-        { label: 'Vazgeç', action: () => {} },
-        { label: 'Bitir', primary: true, action: levelEnd },
-      ],
-      { dismissible: true },
-    );
-  }
-  const end = mode === 'daily' ? finishDaily : finish;
-  if (game.finished) return end();
+  if (game.finished) return levelEnd();
+  const ok = game.score >= level.stars[0];
   showModal(
-    '<h2>Oyunu bitir?</h2><p>Şu anki skorun kaydedilir.</p>',
+    `<h2>Bölümü bitir?</h2><p>${game.score}/${level.stars[0]} puan. ${ok ? 'Hedefe ulaştın: bölüm geçilmiş sayılır.' : 'Hedefe henüz ulaşmadın: bölüm geçilmez.'}</p>`,
     [
       { label: 'Vazgeç', action: () => {} },
-      { label: 'Bitir', primary: true, action: end },
+      { label: 'Bitir', primary: true, action: levelEnd },
     ],
     { dismissible: true },
   );
@@ -937,16 +732,14 @@ const ICON = {
   end: svg('<path d="M6 21V4"/><path d="M6 4h11l-2.5 4L17 12H6"/>'),
   chevron: svg('<path d="m9 6 6 6-6 6"/>'),
   close: svg('<path d="M6 6l12 12M18 6 6 18"/>'),
-  calendar: svg('<rect x="4" y="5" width="16" height="15" rx="2.5"/><path d="M4 10h16M9 3v4M15 3v4"/>'),
-  flag: svg('<path d="M6 21V4"/><path d="M6 4h11l-2.5 4L17 12H6"/>'),
+  lock: svg('<rect x="5" y="11" width="14" height="10" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>'),
+  levels: svg('<rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/>'),
   check: svg('<path d="m5 12.5 4.5 4.5L19 7.5"/>'),
 };
 
 /** What is being played, for the menu header. */
 function modeLine(): string {
-  if (mode === 'run' && run) return `Sefer · ${run.level}. seviye · ${LAYOUT_NAMES[kind]}`;
-  if (mode === 'daily' && daily) return `Günlük · ${daily.label} · ${LAYOUT_NAMES[kind]}`;
-  return `${LAYOUT_NAMES[kind]} tahta`;
+  return `Bölüm ${level.n} · ${LAYOUT_NAMES[kind]} · ${STEP_NAMES[level.step - 1]}`;
 }
 
 /** A sample tile with all four terrains, for the theme previews and the menu header. */
@@ -954,7 +747,6 @@ const THEME_SAMPLE: Tile = [0, 0, 1, 2, 2, 3];
 
 /** The menu: game summary, look (theme), settings and actions. A centred card on desktop, a bottom sheet on phones. */
 function showMenu(): void {
-  const placed = [...game.cells.values()].filter((c) => c.tile).length;
   const themes = THEMES.map(
     (t) => `<button type="button" class="m-theme${t === theme() ? ' on' : ''}" data-theme="${t.id}" aria-pressed="${t === theme()}">
       <canvas></canvas><span class="m-theme-text"><b>${t.name}</b><em>${t.desc}</em></span><i class="m-tick">${ICON.check}</i></button>`,
@@ -972,7 +764,8 @@ function showMenu(): void {
      </header>
      <div class="m-stats">
        <div><b>${game.score}</b><span>Skor</span></div>
-       ${mode === 'run' ? `<div><b>${target}</b><span>Hedef</span></div><div><b>${game.tilesLeft}</b><span>Karo kaldı</span></div>` : `<div><b>${best()}</b><span>${mode === 'daily' ? 'Bugün' : 'Rekor'}</span></div><div><b>${placed}</b><span>Karo</span></div>`}
+       <div><b>${level.stars[0]}</b><span>Hedef</span></div>
+       <div><b>${best()}</b><span>Rekor</span></div>
      </div>
      <h3>Görünüm</h3>
      <div class="m-themes">${themes}</div>
@@ -985,8 +778,9 @@ function showMenu(): void {
      <h3>Oyun</h3>
      <div class="m-group">
        ${act('m-help', ICON.help, 'Nasıl oynanır', '#2f9b77')}
-       ${act('m-new', ICON.new, 'Yeni oyun', '#d08a1c')}
-       ${act('m-end', ICON.end, 'Oyunu bitir', '#c8503a', ' danger')}
+       ${act('m-levels', ICON.levels, 'Bölümler', '#2f7fd0')}
+       ${act('m-new', ICON.new, 'Bölümü yeniden başlat', '#d08a1c')}
+       ${act('m-end', ICON.end, 'Bölümü bitir', '#c8503a', ' danger')}
      </div>
      <p class="m-foot">Ada teması dokuları: <b>Tiny Swords</b> · Pixel Frog</p>`,
     [],
@@ -1040,7 +834,8 @@ function showMenu(): void {
       f();
     });
   then('m-help', () => showHelp());
-  then('m-new', () => chooseLayout(false));
+  then('m-levels', () => showLevels(false));
+  then('m-new', () => startLevel(level));
   then('m-end', askEnd);
 }
 
@@ -1094,14 +889,18 @@ new ResizeObserver(relayout).observe(questsEl);
 
 // ---- go -----------------------------------------------------------------------
 
-const params = new URLSearchParams(location.search);
-const urlGrid = params.get('grid');
-const savedGrid = localStorage.getItem('sheqil.grid');
-newGame(params.get('seed') || undefined, isKind(urlGrid) ? urlGrid : isKind(savedGrid) ? savedGrid : 'hex');
-// Every launch asks for the shape (a link's ?grid= is preselected). First visit: the rules first.
-const askShape = () => chooseLayout(true);
-if (!localStorage.getItem('sheqil.seenHelp')) showHelp(askShape);
-else askShape();
+// Keys of the free game, the daily board and runs (removed in v0.13).
+for (const k of Object.keys(localStorage)) {
+  if (/^sheqil\.(best\d?\.|daily\.|run\.|grid$)/.test(k)) localStorage.removeItem(k);
+}
+// Old links carried ?seed= and ?grid= for free games; levels have neither.
+if (location.search) history.replaceState(null, '', location.pathname);
+// The next level waits behind the level map; the map opens at every launch (the rules first, on a first visit).
+level = nextLevel(progress);
+startGame(randomSeed(), level.kind, level.opts);
+const askLevel = () => showLevels(true);
+if (!localStorage.getItem('sheqil.seenHelp')) showHelp(askLevel);
+else askLevel();
 
 function frame(): void {
   const held = !!drag?.started;
@@ -1113,4 +912,4 @@ function frame(): void {
 requestAnimationFrame(frame);
 
 // For automated tests and the console.
-(window as unknown as { sheqil: unknown }).sheqil = { get game() { return game; }, newGame: (seed?: string, grid?: GridKind) => newGame(seed, grid), place: (slot: number, k: string, rot: number) => place(slot, k, rot), special: (i: number, k: string, rot: number) => useSpecial(i, k, rot), screen: (k: string) => { const b = canvas.getBoundingClientRect(); const p = renderer.center(k); return { x: b.left + p.x, y: b.top + p.y, size: renderer.size }; } };
+(window as unknown as { sheqil: unknown }).sheqil = { get game() { return game; }, level: (n: number, seed?: string) => startLevel(LEVELS[n - 1], seed), place: (slot: number, k: string, rot: number) => place(slot, k, rot), special: (i: number, k: string, rot: number) => useSpecial(i, k, rot), screen: (k: string) => { const b = canvas.getBoundingClientRect(); const p = renderer.center(k); return { x: b.left + p.x, y: b.top + p.y, size: renderer.size }; } };

@@ -1,5 +1,5 @@
 {
   "title": "Sheqil",
-  "description": "Altıgen, kare, üçgen, baklava ya da kare + üçgen karoları kenar renklerine göre eşleştir, bölgeleri kapat. Günlük meydan okuma ve seviyeli sefer modu.",
-  "status": "v0.12: hamle önizlemesi, efektler, öneri anahtarı"
+  "description": "Kenar renklerini eşleştir, bölgeleri kapat. Üçgenden başlayıp beş karo şeklinde 15 bölüm: her bölümde bir hedef puan ve üç yıldız.",
+  "status": "v0.13: 15 bölümlük yol, hedefler ve yıldızlar"
 }

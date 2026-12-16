@@ -1,4 +1,4 @@
-# Sheqil: tasarım dokümanı (v0.12)
+# Sheqil: tasarım dokümanı (v0.13)
 
 Tessel'in karo eşleştirme fikrinden esinlenen ama kodu sıfırdan yazılmış bir bulmaca oyunu.
 Tessel'den kod, görsel ya da isim alınmadı.
@@ -14,7 +14,7 @@ Tessel'den kod, görsel ya da isim alınmadı.
 5. Karolar sadece dolu bir karoya komşu hücrelere konabiliyor. İlk karo bunun dışında.
 
 ## Tahta düzenleri (v0.4)
-Yeni oyun ekranında üç düzenden biri seçiliyor. Adreste `?grid=square` ya da `?grid=tri` ile de açılıyor. Her düzenin rekoru ayrı tutuluyor.
+Beş düzen var; v0.13'ten beri hangisiyle oynanacağını bölüm belirliyor (bkz. Bölümler). Eskiden açılışta seçiliyordu ve her düzenin ayrı rekoru vardı.
 
 | Düzen | Kenar | Merkez | Orta halka | Dış halka | Toplam hücre | Oyun boyu |
 |---|---|---|---|---|---|---|
@@ -22,12 +22,12 @@ Yeni oyun ekranında üç düzenden biri seçiliyor. Adreste `?grid=square` ya d
 | Kare | 4 | 9 | 16 | 24 | 49 | 48 hamle |
 | Üçgen | 3 | 24 | 30 | 42 | 96 | 95 hamle |
 | Baklava (v0.6) | 4 | 15 | 33 | 51 | 99 | 98 hamle |
-| Kare + üçgen (v0.12) | 4 ve 3 | 13 | 24 | 36 | 73 | 72 hamle |
+| Kare + üçgen (v0.11) | 4 ve 3 | 13 | 24 | 36 | 73 | 72 hamle |
 
 - **Kare:** Komşu sayısı az olduğu için karolar daha kolay sığıyor ama bölgeler küçük kalıyor. Kısa ve hızlı bir oyun.
 - **Üçgen:** 3 dilimli küçük karolar, çok sayıda hamle. Bölgeler sık kapanıyor, zincir ve görevler daha çok devreye giriyor. Merkez, orijin etrafındaki 6 üçgenden oluşan bir altıgen.
 - **Baklava:** Her altıgen üç eşkenar dörtgene (60°/120°) bölünmüş. Karo sadece 180° dönebiliyor.
-- **Kare + üçgen (v0.12):** Karışık şekilli ilk düzen (kesik kare döşemesi). Kareler ±15° dönük, aralarını eşkenar üçgenler dolduruyor; her köşede 2 kare ve 3 üçgen buluşuyor.
+- **Kare + üçgen (v0.11):** Karışık şekilli ilk düzen (kesik kare döşemesi). Kareler ±15° dönük, aralarını eşkenar üçgenler dolduruyor; her köşede 2 kare ve 3 üçgen buluşuyor.
   - Tepsiye gelen karonun şekli, şeklin etrafındaki boş hücrelerden rastgele birine göre seçiliyor. Böylece hem kare hem üçgen karo geliyor ve gelen karonun koyacak bir yeri oluyor.
   - Kare karo üçgen boşluğa, üçgen karo kare boşluğa konmuyor; denenirse "Bu üçgen: üçgen bir boşluğa koy" gibi bir açıklama çıkıyor.
   - Karışık şekiller arasından (altıgen + üçgen, Penrose vb.) sadece bu set alındı.
@@ -46,9 +46,9 @@ Altıgen düzende:
 | Dış halka | 4 (24 hücre) | 1 |
 | Ek halkalar (devam) | 5, 6, … | ×½ |
 
-- **Halka çarpanları kaldırıldı (v0.12):** Eskiden merkez ×3, orta halka ×2 değerindeydi. Halkalar zaten sırayla açıldığı için oyuncu dışarı kaçamıyor; çarpan ayrıca bir şey katmıyordu. Artık halkalar sadece karonun nereye konabileceğini belirliyor. Devam halkaları ×½ olarak kaldı.
+- **Halka çarpanları kaldırıldı (v0.11):** Eskiden merkez ×3, orta halka ×2 değerindeydi. Halkalar zaten sırayla açıldığı için oyuncu dışarı kaçamıyor; çarpan ayrıca bir şey katmıyordu. Artık halkalar sadece karonun nereye konabileceğini belirliyor. Devam halkaları ×½ olarak kaldı.
 - **Halkalar sırayla açılıyor.** Bir halka, içindeki bölge %75 dolunca açılıyor. Böylece kötü karoyu uzak bir köşeye atıp merkezi korumak mümkün olmuyor.
-- **Bölge puanı (v0.12):** bölgedeki her renk dilimi (karonun bir kenarına düşen üçgen parça) ayrı sayılıyor ve 1 puan veriyor (devam halkalarında ½); altın karodaki ve ×2 hücredeki dilimler 2 kat. Tamamı sarı bir üçgen bölgeye 3 dilim katıyor, tek sarı dilimi olan üçgen 1 dilim, yani ilki 3 kat puan getiriyor. Sonuç yukarı yuvarlanıyor.
+- **Bölge puanı (v0.11):** bölgedeki her renk dilimi (karonun bir kenarına düşen üçgen parça) ayrı sayılıyor ve 1 puan veriyor (devam halkalarında ½); altın karodaki ve ×2 hücredeki dilimler 2 kat. Tamamı sarı bir üçgen bölgeye 3 dilim katıyor, tek sarı dilimi olan üçgen 1 dilim, yani ilki 3 kat puan getiriyor. Sonuç yukarı yuvarlanıyor.
   - Eskiden (v0.9'a kadar) bölgeye değen her karo, bölgeye kaç dilim kattığına bakılmadan tek karo sayılıyordu. 5 karonun birer dilimiyle kurulan küçük bir bölge, 5 tam karoluk bölgeyle aynı puanı alıyordu.
   - **Büyük bölge ×2:** bölge en az 2 tam karo kadar dilim içeriyorsa (altıgende 12, karede ve baklavada 8, üçgende 6 dilim).
   - Puan ölçeği v0.10'da ve halka çarpanları kalkınca v0.11'de yine değişti; rekorlar ikisinde de sıfırlandı (şimdiki anahtarlar: `sheqil.best3.<düzen>`). "Tek bölgeden N+ puan al" görevinin hedefi kenar sayısıyla büyüyor (altıgende 30/45/60, üçgende 15/22/30).
@@ -98,7 +98,7 @@ Görev ödülü olarak geliyor ve normal karo gibi sürükleniyor.
 - **Tepsi (v0.12):** Yeni gelen karo tepsiye küçükten büyüyerek, hafif zıplayarak giriyor.
 - **Titreşim (v0.12):** Destekleyen telefonlarda (Android) karo konunca kısa, bölge kapanınca iki vuruşlu bir titreşim. Ses kapalıyken titreşim de yok. iPhone tarayıcıları titreşime izin vermiyor.
 - Sistemde "hareketi azalt" açıksa tepsi ve skor animasyonları kapanıyor.
-- **Sesler (v0.12):** Kenney'nin CC0 ses paketlerinden kısa kayıtlar (`public/sounds/`, toplam ~100 KB):
+- **Sesler (v0.11):** Kenney'nin CC0 ses paketlerinden kısa kayıtlar (`public/sounds/`, toplam ~100 KB):
   - Karo yerleşince hafif bir tahta "tık" sesi (5 çeşit, perdesi her seferinde biraz oynuyor).
   - Seçme, döndürme, hayaletin yerine oturması, değiştirme ve hata için kısa arayüz sesleri.
   - Bölge kapanınca çelik davul notalarından yükselen bir dizi. Tek bir nota kaydı her rengin pentatonik dizisine göre perdelendiriliyor; bölge büyüdükçe dizi uzuyor, zincirde her bölge biraz gecikmeyle çalıyor.
@@ -126,25 +126,57 @@ Görev ödülü olarak geliyor ve normal karo gibi sürükleniyor.
 - **Menü (v0.9):** Hem masaüstünde hem telefonda sağ üstte (masaüstünde solda) tek menü düğmesi var. Menüde oyun özeti (skor, rekor, karo sayısı), görünüm seçimi, ses ve renk körü desenleri anahtarları ile Nasıl oynanır, Yeni oyun ve Oyunu bitir satırları var. Telefonda alttan açılan bir sayfa, masaüstünde ortada bir kart. Klavyede M tuşu açıyor.
 - **Tohum:** Adres çubuğundaki `?seed=` değeri aynı karo sırasını veriyor. Günlük meydan okuma da bunu kullanıyor.
 
-## Tahta özellikleri (v0.12)
-Serbest oyunda kapalı; günlük meydan okumada ve seferde açılıyor.
+## Bölümler (v0.13)
+Oyun artık tek bir yapı: **15 bölümlük bir yol.** Günlük meydan okuma, sefer (güçlendirmeli seviyeler) ve serbest şekil seçimi kaldırıldı. Amaç sadelik ve net bir rekabet hissi: her bölümün bir hedefi ve yıldızları var.
+- **Şekil sırası (kolaydan zora):** Üçgen → Kare → Altıgen → Baklava → Kare + üçgen. Her şekilde 3 bölüm, toplam 15.
+  - Üçgen en kolay: 3 kenarlı karolar, hamlelerin çoğu bölge kapatıyor.
+  - Altıgen: 6 dilimli karolar, bölgeleri kapatmak daha çok planlama istiyor.
+  - Baklava: karo sadece 180° dönüyor.
+  - Kare + üçgen: iki şekil ve şekle göre boşluk; en karmaşığı.
+- **Bir şeklin 3 bölümü:**
+  1. Küçük tahta: sadece iç iki halka (altıgende 37 hücre).
+  2. Tam tahta.
+  3. Tam tahta, 3 kaya ve 2 tane ×2 hücre.
+- **Hedef ve yıldızlar:** Tahta dolunca bölüm biter. Hedef puana (★) ulaşılırsa sonraki bölüm açılır. Daha yüksek iki eşik ★★ ve ★★★ veriyor. Skor kutusunun yanında sıradaki eşik yazıyor (Hedef → ★★ için → ★★★ için → Rekor) ve her eşik geçilince bir bildirim çıkıyor.
+- **Tekrar oynama:** Açık her bölüm istendiği kadar yeniden oynanabiliyor; her denemede karo sırası farklı. Bölüm başına en iyi skor saklanıyor (`sheqil.levels`). Bölüm haritasının üstünde toplam yıldız (en fazla 45) ve bütün bölümlerin en iyi skorlarının toplamı var.
+- **Devam yok:** Bölümlerde tahta dolunca ×½ halka açılmıyor.
+- **Hedeflerin belirlenmesi** (`npx tsx scripts/sim-levels.ts`): Her bölüm, rastgele ve açgözlü botla 100'er kez oynatıldı. İkisinden ortancası yüksek olanın skor dağılımı kullanıldı:
+  - ★ (hedef) 1. bölümde %30'luk dilimde, her bölümde 3 puan yükseliyor, 15. bölümde %72'lik dilimde.
+  - ★★ hedefin 20 puan üstündeki dilimde.
+  - ★★★ %97'lik dilimde.
+  - Rastgele botun bölümü geçme oranı 1. bölümde %77, 15. bölümde %12. Hamle önizlemesini kullanan bir oyuncunun botlardan iyi oynaması bekleniyor.
+
+| Bölüm | Şekil | Tahta | ★ | ★★ | ★★★ |
+|---|---|---|---|---|---|
+| 1 | Üçgen | Küçük | 240 | 270 | 400 |
+| 2 | Üçgen | Tam | 530 | 570 | 730 |
+| 3 | Üçgen | Kayalar, ×2 | 575 | 610 | 735 |
+| 4 | Kare | Küçük | 70 | 80 | 140 |
+| 5 | Kare | Tam | 220 | 240 | 340 |
+| 6 | Kare | Kayalar, ×2 | 220 | 240 | 325 |
+| 7 | Altıgen | Küçük | 195 | 220 | 290 |
+| 8 | Altıgen | Tam | 420 | 480 | 570 |
+| 9 | Altıgen | Kayalar, ×2 | 425 | 475 | 560 |
+| 10 | Baklava | Küçük | 215 | 245 | 320 |
+| 11 | Baklava | Tam | 640 | 680 | 780 |
+| 12 | Baklava | Kayalar, ×2 | 645 | 690 | 740 |
+| 13 | Kare + üçgen | Küçük | 145 | 175 | 190 |
+| 14 | Kare + üçgen | Tam | 390 | 420 | 465 |
+| 15 | Kare + üçgen | Kayalar, ×2 | 415 | 450 | 540 |
+
+- Eşikler ve bölüm tanımları `src/levels.ts` dosyasında.
+- Eski kayıtlar (düzen rekorları, günlük, sefer) ilk açılışta siliniyor.
+
+### Tahta özellikleri
+Her şeklin 3. bölümünde kullanılıyor.
 - **Kayalar:** Üstüne karo konmayan hücreler. Kayaya bakan kenar bölgeyi kapatıyor (tahta sınırının tersine), bu yüzden kayaların yanı küçük bölge kapatmak için iyi bir yer. Kayalar merkez halkada çıkmıyor ve birbirine değmiyor. Ada temasında Tiny Swords kayası, Sade'de çizilmiş bir taş.
 - **×2 hücreler:** Kesik altın çerçeveli hücreler. Buraya konan karonun dilimleri bölge puanında 2 kat sayılıyor; karo konunca köşesinde küçük bir "×2" etiketi kalıyor.
-- **Tahta şekilleri:** tam, elmas, çiçek ve geniş. Şekil dışındaki hücreler hiç yok sayılıyor.
+- Tahta şekilleri (elmas, çiçek, geniş) kodda duruyor ama bölümlerde kullanılmıyor.
 
-## Oyun türleri (v0.12)
-Açılış ekranı artık bir ana ekran: üstte Günlük ve Sefer kartları, altında serbest oyun için beş şekil.
-- **Serbest oyun:** Eskisi gibi; şekil seçilir, tahta dolunca bitir ya da devam et.
-- **Günlük meydan okuma:** Herkese o gün aynı tahta (tohum `daily-YYYY-AA-GG`). Düzen günden güne sırayla değişiyor; 2–4 kaya, 2–4 ×2 hücre, yarı yarıya farklı bir tahta şekli. Devam yok, tahta dolunca biter. Günün en iyi skoru saklanıyor (`sheqil.daily.<tarih>`) ve bitiş ekranından paylaşılabiliyor.
-- **Sefer (roguelite):** Arka arkaya seviyeler.
-  - Her seviyede bir puan hedefi ve sınırlı sayıda karo var (boş hücrelerin yarısı). Karolar bitince seviye biter; hedefe ulaşıldıysa sonraki seviyeye geçilir, ulaşılmadıysa sefer biter.
-  - Düzenler her seferde karışık sırayla dönüyor. Kaya sayısı seviyeyle artıyor (en fazla 8), ×2 hücre sayısı da. 3. seviyeden sonra tahta şekli değişebiliyor.
-  - Hedef: karo sayısı × düzenin karo başı ortalama puanı × seviye katsayısı (1. seviyede 0,32, her seviyede +0,06, en fazla 0,9), 5'e yuvarlanmış.
-  - Geçilen her seviyeden sonra üç güçlendirmeden biri seçiliyor: Cepte joker, Bol karo (+4), Ucuz değiş tokuş (1 puan), Zincir ustası (+5 zincir), Geniş gönül (büyük bölge eşiği 1,5 karo), Usta göz (daha çok yardımcı karo).
-  - Sefer tarayıcıda saklanıyor (`sheqil.run.current`), yarıda bırakılıp devam edilebiliyor. En iyi sefer: geçilen seviye ve toplam puan (`sheqil.run.best`).
-  - Simülasyonda (`npx tsx scripts/sim-run.ts`) açgözlü bot seviyelerin %73–87'sini, rastgele bot %25–65'ini geçiyor. Karo başı ortalama puan v0.11.1'de skorlar yükselince yeniden ayarlandı (altıgen 6,4, kare 4,6, üçgen 5,3, baklava 5,9, kare + üçgen 4,9).
+### Kaldırılanlar (v0.13)
+Günlük meydan okuma (herkese aynı tahta), sefer (sınırlı karo, seviye hedefi, güçlendirme seçimi) ve açılışta şekil seçimi. Tasarımları v0.11 sürümünde.
 
-## Manzaralar (v0.12)
+## Manzaralar (v0.11)
 Ada temasında kapanan bölgeler küçük birer manzaraya dönüşüyor: Orman bölgelerinde ağaçlar, Tarla'da koyunlar, Toprak'ta altın yığınları, Su'da ördek ve kayalar. Bölge büyüdükçe daha çok (en fazla 3) süs çıkıyor; her biri küçük bir zıplamayla beliriyor ve hafifçe hareket ediyor. Karo sürüklenirken soluklaşıyorlar. Görseller yine Tiny Swords paketinden.
 
 ## Yol haritası
@@ -166,10 +198,11 @@ Ada temasında kapanan bölgeler küçük birer manzaraya dönüşüyor: Orman b
 9. **v0.9:** yeni menü tasarımı ve seçilebilir temalar (Sade, Tiny Swords dokulu Ada: süsler ve bulut gölgeleriyle).
 10. **v0.10:** puan karo başına değil, renk dilimi başına; büyük bölge eşiği dilim sayısıyla.
 11. **v0.11:** halka çarpanları kalktı; kare + üçgen düzeni; kayalar, ×2 hücreler ve tahta şekilleri; günlük meydan okuma; sefer (seviyeler, hedefler, güçlendirmeler); Ada temasında manzaralar; Kenney seslerine geçiş.
-12. **v0.12 (bu sürüm):** hamle önizlemesi, yerleştirme ve zincir efektleri, sayan skor, tepsi animasyonu, titreşim; uygun yer önerileri açılıp kapatılabiliyor.
+12. **v0.12:** hamle önizlemesi, yerleştirme ve zincir efektleri, sayan skor, tepsi animasyonu, titreşim; uygun yer önerileri açılıp kapatılabiliyor.
+13. **v0.13 (bu sürüm):** günlük, sefer ve serbest şekil seçimi kaldırıldı; yerine 5 şekil × 3 bölümlük, hedefli ve yıldızlı tek bir yol geldi.
 
 ## Ayarlanabilir değerler
 - `src/game.ts` dosyasının başında: `CONTINUE_VALUE`, `UNLOCK_THRESHOLD`, `BIG_AREA`, `DISCARD_COST`, `HELPER_CHANCE`, `MULTI_BONUS`, `STREAK_BONUS`, `STREAK_BONUS_MAX`, `QUEST_FALLBACK_POINTS`.
 - Görev hedefleri `src/quests.ts` dosyasında.
-- Günlük ve sefer ayarları, seviye hedefleri ve güçlendirmeler `src/modes.ts` dosyasında.
+- Bölümler, şekil sırası ve yıldız eşikleri `src/levels.ts` dosyasında.
 - Düzenlerin halkaları ve hücre boyları `src/grid.ts` dosyasında (`ZONES`).

@@ -103,35 +103,19 @@ export interface Move {
 /** Board shapes: which outer cells exist. 'full' keeps the layout's round board. */
 export type BoardShape = 'full' | 'diamond' | 'flower' | 'wide';
 
-/** Changes a level or the daily board makes to a plain game. */
+/** Changes a level makes to a plain game. */
 export interface GameOptions {
+  /** How many of the layout's rings (zones) the board has, from the centre; all when left out. */
+  zones?: number;
   /** Rocks scattered outside the centre (they close the regions that face them). */
   rocks?: number;
   /** ×2 cells. */
   bonus?: number;
   shape?: BoardShape;
-  /** Tiles the player may place, as a share of the board's free cells; the game ends when they are used up. */
-  budget?: number;
-  /** Run perks. */
-  perks?: Perks;
-  /** No "continue" ring when the board is full (levels and the daily board). */
+  /** No "continue" ring when the board is full (levels). */
   noContinue?: boolean;
 }
 
-export interface Perks {
-  /** Jokers in the special tray at the start. */
-  jokers?: number;
-  /** Discard cost instead of DISCARD_COST. */
-  discardCost?: number;
-  /** Extra points for each extra region closed by one tile. */
-  multiBonus?: number;
-  /** Big regions from this many tiles' worth of slices instead of BIG_AREA. */
-  bigArea?: number;
-  /** Chance of a tile built to fit a tight hole, instead of HELPER_CHANCE. */
-  helper?: number;
-  /** Extra tiles on top of the level's budget. */
-  extraTiles?: number;
-}
 
 /** Is cell g (world position) on a board of this shape? `r`: the board's outer radius in world units. */
 function inShape(shape: BoardShape, x: number, y: number, r: number): boolean {
@@ -157,9 +141,6 @@ export class Game {
   /** Edges (and wedges) of the layout's main tile shape. */
   readonly n: number;
   readonly opts: GameOptions;
-  /** Tiles still to place when the game has a budget (levels), else null. */
-  tilesLeft: number | null;
-  readonly tilesAtStart: number | null;
   private rng: Rng;
   /** Cells currently on the board (open and locked zones), by key. */
   cells = new Map<string, Cell>();
@@ -187,10 +168,9 @@ export class Game {
     this.opts = opts;
     this.layout = getLayout(kind);
     this.n = this.layout.edges;
-    if (opts.perks?.helper !== undefined) this.helperChance = opts.perks.helper;
     // hex keeps the plain seed so old hex seeds still give the same game
     this.rng = makeRng(kind === 'hex' ? seed : `${kind}:${seed}`);
-    this.layout.zones.forEach((z, i) => this.addZone(z, i === 0));
+    this.layout.zones.slice(0, opts.zones ?? this.layout.zones.length).forEach((z, i) => this.addZone(z, i === 0));
     this.addFeatures();
     // The game opens with a random tile in the centre.
     const centre = this.cells.get(this.layout.start)!;
@@ -198,10 +178,6 @@ export class Game {
     centre.placedTurn = 0;
     for (let i = 0; i < SLOT_COUNT; i++) this.slots.push(this.randomTile());
     for (let i = 0; i < QUEST_COUNT; i++) this.quests.push(this.newQuest());
-    for (let i = 0; i < (opts.perks?.jokers ?? 0) && this.specials.length < SPECIAL_SLOTS; i++) this.specials.push(this.makeSpecial('joker'));
-    const room = [...this.cells.values()].filter((c) => !c.rock && !c.tile).length;
-    this.tilesLeft = opts.budget !== undefined ? Math.min(room, Math.round(room * opts.budget) + (opts.perks?.extraTiles ?? 0)) : null;
-    this.tilesAtStart = this.tilesLeft;
   }
 
   /** Board shape, rocks and ×2 cells (from the seed, so the same seed gives the same board). */
@@ -379,7 +355,6 @@ export class Game {
   canPlace(k: string, tile: Tile): boolean {
     const cell = this.cells.get(k);
     if (!cell || cell.tile || cell.rock || tile.length !== cell.n || !this.zones[cell.zone].unlocked || this.finished) return false;
-    if (this.tilesLeft === 0) return false;
     let adjacent = false;
     for (let e = 0; e < cell.n; e++) {
       const nb = this.neighbour(cell, e);
@@ -479,9 +454,9 @@ export class Game {
     return true;
   }
 
-  /** The game is over by itself: the board is full and cannot grow, or the tile budget is used up. */
+  /** The game is over by itself: the board is full and cannot grow. */
   get outOfPlay(): boolean {
-    return this.tilesLeft === 0 || (this.isBoardFull() && !this.canContinue());
+    return this.isBoardFull() && !this.canContinue();
   }
 
   place(slot: number, k: string, rot: number): PlaceResult | null {
@@ -544,7 +519,7 @@ export class Game {
     }
     let points = regions.reduce((a, r) => a + r.points, 0);
     if (regions.length) {
-      const multi = MULTI_BONUS + (this.opts.perks?.multiBonus ?? 0);
+      const multi = MULTI_BONUS;
       points += multi * (regions.length - 1) + Math.min(STREAK_BONUS_MAX, STREAK_BONUS * this.streak);
     }
     return { regions, points };
@@ -555,7 +530,6 @@ export class Game {
     cell.tile = tile;
     cell.placedTurn = this.turn;
     this.turn++;
-    if (this.tilesLeft !== null) this.tilesLeft--;
 
     // Every region whose closure could change passes through the new tile.
     const regions: Region[] = [];
@@ -571,7 +545,7 @@ export class Game {
     // Flat bonuses (not multipliers) so a late cascade of closures does not dominate the score.
     const base = regions.reduce((sum, g) => sum + g.points, 0);
     this.streak = regions.length ? this.streak + 1 : 0;
-    const multi = MULTI_BONUS + (this.opts.perks?.multiBonus ?? 0);
+    const multi = MULTI_BONUS;
     const bonus = regions.length ? multi * (regions.length - 1) + Math.min(STREAK_BONUS_MAX, STREAK_BONUS * (this.streak - 1)) : 0;
     const points = base + bonus;
     this.score += points;
@@ -612,7 +586,7 @@ export class Game {
 
   /** Cost of throwing a tile away right now: free when no tile fits anywhere. */
   discardCost(): number {
-    return this.hasAnyMove() ? (this.opts.perks?.discardCost ?? DISCARD_COST) : 0;
+    return this.hasAnyMove() ? DISCARD_COST : 0;
   }
 
   /** Throw away a slot tile. When stuck it is free and the replacement is built to fit. */
@@ -685,7 +659,7 @@ export class Game {
 
   /** Wedges a region needs to count as big (×2). */
   get bigWedges(): number {
-    return Math.round((this.opts.perks?.bigArea ?? BIG_AREA) * this.n);
+    return Math.round(BIG_AREA * this.n);
   }
 
   /**
