@@ -1,7 +1,8 @@
 import type { Cell, Game, Region, Special } from './game';
 import type { GridCell, Layout, Pt } from './grid';
 import type { Tile } from './tiles';
-import { TEXTURE_SPAN, textureImages, theme, type Swatch, type Theme } from './theme';
+import { DECOR, type Sprite } from './decor-atlas';
+import { decorImage, TEXTURE_SPAN, textureImages, theme, type Swatch, type Theme } from './theme';
 
 // ---- Effects --------------------------------------------------------------
 
@@ -121,6 +122,11 @@ export class Renderer {
   private patternTheme: Theme | null = null;
   /** How tiles are filled this frame (flat colours or world-anchored textures). */
   private skin: Skin | null = null;
+  /** Clouds drifting over the board (themes with decorations), in world units. */
+  private clouds: Cloud[] = [];
+  private cloudAlpha = 0;
+  private nextCloud = 0;
+  private dt = 16;
   /** Screen space covered by HUD panels (CSS px); the camera frames the shape in what is left. */
   insets = { top: 0, right: 0, bottom: 0, left: 0 };
   private lastFrame = 0;
@@ -216,6 +222,7 @@ export class Renderer {
   /** Ease the camera towards its target; time-based so it feels the same at any frame rate. */
   private stepCamera(): void {
     const dt = Math.min(100, this.now - (this.lastFrame || this.now));
+    this.dt = dt;
     this.lastFrame = this.now;
     if (!this.cam.size) this.cam = { ...this.camTarget };
     const k = 1 - Math.exp(-dt / 320);
@@ -421,6 +428,7 @@ export class Renderer {
       if (c.gold) this.goldRim(c.k, sc);
     }
     this.drawFlashes(game);
+    this.drawClouds(game, ghosts.length > 0);
     this.drawGhosts(ghosts, target);
     this.drawRejects();
     this.drawParticles();
@@ -482,7 +490,91 @@ export class Renderer {
     const g = this.cell(k);
     const { x, y } = this.center(k);
     const fade = alpha < 1 ? { into: SLOT_EMPTY, amount: 1 - alpha } : undefined;
-    paintTile(this.ctx, x, y, tileOf(g), this.size * scale, tile, scored, this.skin!, this.patternsOn ? this.patterns : null, this.dpr, fade);
+    const decor = alpha < 1 ? null : this.decorFor(k, tile);
+    paintTile(this.ctx, x, y, tileOf(g), this.size * scale, tile, scored, this.skin!, this.patternsOn ? this.patterns : null, this.dpr, fade, decor);
+  }
+
+  /**
+   * The decoration (bush, rock, ...) a placed tile carries, if any. Chosen from the cell's key, so a tile keeps
+   * its decoration; it sits on the tile's longest colour run and is animated when the sprite has frames.
+   */
+  private decorFor(k: string, tile: Tile): Decor | null {
+    const t = theme();
+    const img = decorImage(t);
+    if (!t.decor || !img) return null;
+    const h = hash(k);
+    if (h % 100 >= DECOR_CHANCE) return null;
+    const { w0, len } = longestRun(tile);
+    const opts = t.decor.byColor[tile[w0]];
+    if (!opts?.length) return null;
+    const sp = DECOR[opts[(h >>> 7) % opts.length]];
+    const frame = sp.n > 1 ? Math.floor(this.now / (FRAME_MS[sp.n] ?? 120) + (h >>> 11)) % sp.n : 0;
+    return { img, sp, frame, w0, len, jx: ((h >>> 3) & 15) / 15 - 0.5, jy: ((h >>> 19) & 15) / 15 - 0.5 };
+  }
+
+  /**
+   * Clouds drift slowly over the board. Only their shadows are drawn: they darken the land they pass over and
+   * vanish over the dark background, so they never hide a tile. They fade further while a tile is being dragged.
+   */
+  private drawClouds(game: Game, dragging: boolean): void {
+    const t = theme();
+    const img = decorImage(t);
+    if (!t.decor || !img) {
+      this.clouds.length = 0;
+      this.cloudAlpha = 0;
+      this.nextCloud = 0;
+      return;
+    }
+    const ctx = this.ctx;
+    const viewW = this.canvas.clientWidth / this.size;
+    const viewH = this.canvas.clientHeight / this.size;
+    const left = this.cam.wx - viewW / 2;
+    const right = this.cam.wx + viewW / 2;
+    const spawn = (inside: boolean) => {
+      const fits = t.decor!.clouds.filter((n) => DECOR[n].w * CLOUD_TEXEL < viewW * 0.65);
+      const name = fits.length ? fits[Math.floor(Math.random() * fits.length)] : t.decor!.clouds[t.decor!.clouds.length - 1];
+      const w = DECOR[name].w * CLOUD_TEXEL;
+      this.clouds.push({
+        name,
+        wx: inside ? left + Math.random() * viewW : left - w / 2,
+        wy: this.cam.wy + (Math.random() - 0.5) * viewH * 0.7,
+        v: 0.12 + Math.random() * 0.1,
+      });
+    };
+    // two clouds already in view when the theme starts, then a new one every few seconds (at most two)
+    if (!this.nextCloud) {
+      spawn(true);
+      spawn(true);
+      this.nextCloud = this.now + 8000;
+    } else if (this.clouds.length < 2 && this.now >= this.nextCloud) {
+      spawn(false);
+      this.nextCloud = this.now + 6000 + Math.random() * 8000;
+    }
+    const target = dragging ? 0.06 : 0.2;
+    this.cloudAlpha += (target - this.cloudAlpha) * (1 - Math.exp(-this.dt / 250));
+    ctx.save();
+    // shadows fall on the land only
+    ctx.beginPath();
+    for (const c of game.cells.values()) {
+      if (!c.tile) continue;
+      const p = this.toScreen(c.g.x, c.g.y);
+      roundedPolyPath(ctx, p.x, p.y, tileOf(c.g), this.size * this.placeScale(c.k), false);
+    }
+    ctx.clip();
+    ctx.imageSmoothingEnabled = false;
+    ctx.globalAlpha = this.cloudAlpha;
+    this.clouds = this.clouds.filter((c) => {
+      const sp = DECOR[c.name];
+      c.wx += (c.v * this.dt) / 1000;
+      const w = sp.w * CLOUD_TEXEL;
+      if (c.wx - w / 2 > right) return false;
+      const p = this.toScreen(c.wx, c.wy);
+      const dw = w * this.size;
+      const dh = sp.h * CLOUD_TEXEL * this.size;
+      ctx.drawImage(silhouette(img, c.name), p.x - dw / 2, p.y - dh / 2, dw, dh);
+      return true;
+    });
+    ctx.restore();
   }
 
   private drawZoneLines(game: Game): void {
@@ -659,6 +751,81 @@ function wedgeWorld(g: GridCell, w: number): Pt {
   return { x: g.x + ((a.x + b.x) / 2 - g.x) * 0.65, y: g.y + ((a.y + b.y) / 2 - g.y) * 0.65 };
 }
 
+/** Share of placed tiles that carry a decoration (themes with decorations). */
+const DECOR_CHANCE = 50;
+/** Frame time of animated decorations, by frame count (bushes sway, water foams, the duck bobs). */
+const FRAME_MS: Record<number, number> = { 8: 140, 16: 90, 3: 260 };
+/** World units per decoration texel: half a ground texel, so decorations look finer than the ground. */
+const DECOR_TEXEL = TEXTURE_SPAN / 64 / 2;
+/** World units per cloud texel. */
+const CLOUD_TEXEL = 1 / 40;
+
+interface Decor {
+  img: HTMLImageElement;
+  sp: Sprite;
+  frame: number;
+  /** The colour run it sits on: first wedge and length. */
+  w0: number;
+  len: number;
+  /** Jitter (−0.5..0.5) for a decoration on a one-colour tile, so they do not all sit dead centre. */
+  jx: number;
+  jy: number;
+}
+
+interface Cloud {
+  name: string;
+  wx: number;
+  wy: number;
+  /** World units per second. */
+  v: number;
+}
+
+const silhouettes = new Map<string, HTMLCanvasElement>();
+/** A sprite filled with black, for shadows. */
+function silhouette(img: HTMLImageElement, name: string): HTMLCanvasElement {
+  let c = silhouettes.get(name);
+  if (!c) {
+    const sp = DECOR[name];
+    c = document.createElement('canvas');
+    c.width = sp.w;
+    c.height = sp.h;
+    const g = c.getContext('2d')!;
+    g.drawImage(img, sp.x, sp.y, sp.w, sp.h, 0, 0, sp.w, sp.h);
+    g.globalCompositeOperation = 'source-in';
+    g.fillStyle = '#000';
+    g.fillRect(0, 0, sp.w, sp.h);
+    silhouettes.set(name, c);
+  }
+  return c;
+}
+
+/** FNV-1a: a stable number from a cell key. */
+function hash(str: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+/** The longest run of same-coloured neighbouring wedges (the whole tile when it has one colour). */
+function longestRun(tile: Tile): { w0: number; len: number } {
+  const n = tile.length;
+  let start = 0;
+  while (start < n && tile[start] === tile[(start + n - 1) % n]) start++;
+  if (start === n) return { w0: 0, len: n };
+  let best = { w0: start, len: 0 };
+  for (let i = 0; i < n; ) {
+    const w0 = (start + i) % n;
+    let len = 1;
+    while (i + len < n && tile[(start + i + len) % n] === tile[w0]) len++;
+    if (len > best.len) best = { w0, len };
+    i += len;
+  }
+  return best;
+}
+
 /** How much wedges whose region is still open are darkened. */
 const DIM = 0.26;
 
@@ -769,11 +936,11 @@ function bounds(shape: Pt[]): { w: number; h: number; cx: number; cy: number } {
 }
 
 /** Polygon (corners relative to x,y, in world units, drawn at s px per unit) with softly rounded corners. */
-function roundedPolyPath(ctx: CanvasRenderingContext2D, x: number, y: number, shape: Pt[], s: number): void {
+function roundedPolyPath(ctx: CanvasRenderingContext2D, x: number, y: number, shape: Pt[], s: number, fresh = true): void {
   const r = cornerRadius(shape) * s;
   const n = shape.length;
   const pts = shape.map((p) => ({ x: x + p.x * s, y: y + p.y * s }));
-  ctx.beginPath();
+  if (fresh) ctx.beginPath();
   ctx.moveTo((pts[n - 1].x + pts[0].x) / 2, (pts[n - 1].y + pts[0].y) / 2);
   for (let i = 0; i < n; i++) {
     const p = pts[i];
@@ -796,6 +963,7 @@ function paintTile(
   patterns: (CanvasPattern | null)[] | null,
   dpr: number,
   fade?: { into: string; amount: number },
+  decor?: Decor | null,
 ): void {
   const n = shape.length;
   ctx.save();
@@ -841,6 +1009,7 @@ function paintTile(
       i += len;
     }
   }
+  if (decor) drawDecor(ctx, x, y, shape, s, decor, at);
   // Open (unscored) wedges are darkened, all in one fill so that no seams show between them.
   if (scored && scored.some((v) => !v)) {
     ctx.beginPath();
@@ -865,6 +1034,53 @@ function paintTile(
     ctx.fillStyle = fade.into;
     ctx.fillRect(x - big * 2, y - big * 2, big * 4, big * 4);
   }
+  ctx.restore();
+}
+
+/** A decoration on its colour run: clipped to the run, sized to fit it, centred on the run's middle. */
+function drawDecor(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  shape: Pt[],
+  s: number,
+  d: Decor,
+  at: (i: number) => Pt,
+): void {
+  const n = shape.length;
+  const inr = measure(shape).inr;
+  let ax = x;
+  let ay = y;
+  ctx.save();
+  if (d.len < n) {
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    for (let k = 0; k <= d.len; k++) {
+      const p = at(d.w0 + k);
+      ctx.lineTo(p.x, p.y);
+    }
+    ctx.closePath();
+    ctx.clip();
+    // middle of the run: the average of the centre and the run's corners
+    let sx = 0;
+    let sy = 0;
+    for (let k = 0; k <= d.len; k++) {
+      const p = shape[(d.w0 + k) % n];
+      sx += p.x;
+      sy += p.y;
+    }
+    ax = x + (sx / (d.len + 2)) * s;
+    ay = y + (sy / (d.len + 2)) * s;
+  } else {
+    ax += d.jx * 0.35 * inr * s;
+    ay += d.jy * 0.35 * inr * s;
+  }
+  // as big as the art wants, but no bigger than the run has room for
+  const room = inr * (d.len === n ? 1.25 : d.len * 2 >= n ? 0.85 : 0.6);
+  const texel = Math.min(DECOR_TEXEL * (inr / 0.8), room / Math.max(d.sp.w, d.sp.h)) * s;
+  const dw = d.sp.w * texel;
+  const dh = d.sp.h * texel;
+  ctx.drawImage(d.img, d.sp.x + d.frame * d.sp.w, d.sp.y, d.sp.w, d.sp.h, ax - dw / 2, ay - dh / 2, dw, dh);
   ctx.restore();
 }
 

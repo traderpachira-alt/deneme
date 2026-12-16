@@ -16,6 +16,8 @@ export interface Theme {
   colors: readonly Swatch[];
   /** Seamless 64×64 pixel-art textures, one per colour (served from public/). */
   textures?: readonly string[];
+  /** Decorations drawn on placed tiles: a sprite atlas, and which sprites may appear on each colour. */
+  decor?: { atlas: string; byColor: readonly (readonly string[])[]; clouds: readonly string[] };
 }
 
 export const THEMES: readonly Theme[] = [
@@ -23,7 +25,7 @@ export const THEMES: readonly Theme[] = [
   {
     id: 'ada',
     name: 'Ada',
-    desc: 'Deniz, çimen ve toprak dokuları',
+    desc: 'Deniz, çimen, çalılar ve kayalar',
     // averages of the textures, for particles, score pop-ups and swatches
     colors: [
       { base: '#47aba9', dark: '#2b6f6d', light: '#a8eae2' },
@@ -32,6 +34,16 @@ export const THEMES: readonly Theme[] = [
       { base: '#8c6044', dark: '#5a3b28', light: '#e2b48e' },
     ],
     textures: ['su', 'orman', 'tarla', 'toprak'].map((n) => `${import.meta.env.BASE_URL}themes/ada/${n}.png`),
+    decor: {
+      atlas: `${import.meta.env.BASE_URL}themes/ada/decor.png`,
+      byColor: [
+        ['wrock1', 'wrock2', 'wrock3', 'wrock4', 'wrock1', 'wrock3', 'duck'],
+        ['bush2', 'bush3', 'bush4', 'bush2'],
+        ['bush1', 'bush1', 'rock1'],
+        ['rock1', 'rock2', 'rock3', 'rock4'],
+      ],
+      clouds: ['cloud1', 'cloud2', 'cloud3', 'cloud4', 'cloud5', 'cloud6', 'cloud7', 'cloud8'],
+    },
   },
 ];
 
@@ -53,8 +65,9 @@ export function onThemeChange(cb: () => void): void {
 
 function load(t: Theme): void {
   if (!t.textures || images.has(t.id)) return;
-  let left = t.textures.length;
-  const imgs = t.textures.map((src) => {
+  const srcs = [...t.textures, ...(t.decor ? [t.decor.atlas] : [])];
+  let left = srcs.length;
+  const imgs = srcs.map((src) => {
     const im = new Image();
     im.onload = () => {
       if (--left === 0) {
@@ -84,7 +97,13 @@ export function setTheme(id: ThemeId): void {
 /** The theme's texture images once they are loaded; null for flat themes (or while loading). */
 export function textureImages(t: Theme = current): HTMLImageElement[] | null {
   load(t);
-  return loaded.has(t.id) ? images.get(t.id)! : null;
+  return loaded.has(t.id) ? images.get(t.id)!.slice(0, t.textures!.length) : null;
+}
+
+/** The theme's decoration atlas once loaded. */
+export function decorImage(t: Theme = current): HTMLImageElement | null {
+  load(t);
+  return t.decor && loaded.has(t.id) ? images.get(t.id)![t.textures!.length] : null;
 }
 
 load(current);

@@ -96,7 +96,9 @@ Görev ödülü olarak geliyor ve normal karo gibi sürükleniyor.
 - **Temalar (v0.9):** Menüdeki "Görünüm" bölümünden seçiliyor, seçim tarayıcıda saklanıyor (`sheqil.theme`).
   - **Sade:** düz, canlı renkler (varsayılan).
   - **Ada:** Tiny Swords (Pixel Frog) zemin dokuları. Su → deniz, Orman → yeşil çimen, Tarla → sarı ekin, Toprak → kahverengi toprak. Dokular dünyaya sabitlendiği için aynı renkli komşu karolar tek bir çayır gibi kesintisiz görünüyor. Açık bölgeler yine koyulaştırılıyor.
-  - Dokular `public/themes/ada/` içinde 64×64 piksellik dört küçük parça. `scripts/textures/make_textures.py` paketin çimen karosundan kırpıp renklendirerek üretiyor; paketin kendisi depoda yok.
+  - **Süsler:** Yerleşen karoların yaklaşık yarısında, karonun en uzun renk dilimine oturan bir süs var: Orman'da çalılar (rüzgârda sallanıyor), Su'da köpüklü kayalar ve arada bir lastik ördek, Toprak'ta kayalar, Tarla'da sarı çalı ya da küçük taş. Süs, hücreden seçildiği için karo yerinde kaldıkça değişmiyor; açık bölgelerde karo gibi o da koyulaşıyor.
+  - **Bulutlar:** Tahtanın üstünden yavaşça bulutlar geçiyor. Sadece gölgeleri çiziliyor ve sadece karoların üstüne düşüyor, böylece hiçbir karoyu kapatmıyor. Karo sürüklenirken neredeyse kayboluyorlar.
+  - Dokular `public/themes/ada/` içinde 64×64 piksellik dört küçük parça. `scripts/textures/make_textures.py` paketin çimen karosundan kırpıp renklendirerek üretiyor. Süs ve bulut kareleri tek bir atlasta (`decor.png`); `scripts/textures/make_decor.py` üretiyor ve kare bilgilerini `src/decor-atlas.ts` dosyasına yazıyor. Paketin kendisi depoda yok.
 - **Menü (v0.9):** Hem masaüstünde hem telefonda sağ üstte (masaüstünde solda) tek menü düğmesi var. Menüde oyun özeti (skor, rekor, karo sayısı), görünüm seçimi, ses ve renk körü desenleri anahtarları ile Nasıl oynanır, Yeni oyun ve Oyunu bitir satırları var. Telefonda alttan açılan bir sayfa, masaüstünde ortada bir kart. Klavyede M tuşu açıyor.
 - **Tohum:** Adres çubuğundaki `?seed=` değeri aynı karo sırasını veriyor. İleride günlük meydan okumada kullanılacak.
 
@@ -116,7 +118,7 @@ Görev ödülü olarak geliyor ve normal karo gibi sürükleniyor.
    - Her açılışta şekil seçimi (ilk ziyarette önce kurallar). Seçim ekranında şekiller oyunun renkleriyle dolu karolar.
    - Karo uymayan bir yere bırakılınca nedeni gösteriliyor: hücre kırmızı çerçeveyle işaretleniyor, rengi uyuşmayan kenarlar kalın kırmızı çiziliyor ve kısa bir açıklama çıkıyor (renk uymuyor / halka kapalı / karoya değmiyor).
 8. **v0.8:** beşgen ve uçurtma kaldırıldı; dört düzen kaldı: altıgen, kare, üçgen, baklava.
-9. **v0.9 (bu sürüm):** yeni menü tasarımı ve seçilebilir temalar (Sade, Tiny Swords dokulu Ada).
+9. **v0.9 (bu sürüm):** yeni menü tasarımı ve seçilebilir temalar (Sade, Tiny Swords dokulu Ada: süsler ve bulut gölgeleriyle).
 10. **Sırada:**
    - Karışık şekilli düzenler (kare + üçgen, altıgen + üçgen) ve Penrose gibi periyodik olmayan döşemeler.
    - Tahta özellikleri (×2 hücreler, engeller, farklı tahta şekilleri) ve roguelite seviye yapısı.
