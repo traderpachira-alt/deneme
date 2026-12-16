@@ -2,6 +2,7 @@
 
 Each sprite's frames are cropped to the box shared by all its frames and laid out in a row.
 Usage: python3 make_decor.py "<Tiny Swords (Free Pack)/Terrain/Decorations>" <atlas.png> <atlas.ts>
+(Landmarks come from the sibling Resources folder.)
 """
 import os
 import sys
@@ -26,6 +27,10 @@ SPRITES = {
     'wrock4': ('Rocks in the Water/Water Rocks_04.png', 64),
     'duck': ('Rubber Duck/Rubber duck.png', 32),
     **{f'cloud{i}': (f'Clouds/Clouds_0{i}.png', 576) for i in range(1, 9)},
+    # landmarks that grow on closed regions (from the pack's Resources folder)
+    **{f'tree{i}': (f'../Resources/Wood/Trees/Tree{i}.png', 192) for i in range(1, 5)},
+    'sheep': ('../Resources/Meat/Sheep/Sheep_Idle.png', 128),
+    **{f'gold{i}': (f'../Resources/Gold/Gold Stones/Gold Stone {i}.png', 128) for i in range(1, 7)},
 }
 
 rows = []
@@ -40,7 +45,7 @@ for name, (f, fw) in SPRITES.items():
     rows.append((name, [fr.crop((x0, y0, x1, y1)) for fr in frames]))
 
 # shelf packing: sprites in rows no wider than W
-W = 1024
+W = 2048
 placed = {}
 x = y = shelf = 0
 for name, frames in rows:

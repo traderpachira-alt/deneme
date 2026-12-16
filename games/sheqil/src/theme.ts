@@ -17,7 +17,13 @@ export interface Theme {
   /** Seamless 64×64 pixel-art textures, one per colour (served from public/). */
   textures?: readonly string[];
   /** Decorations drawn on placed tiles: a sprite atlas, and which sprites may appear on each colour. */
-  decor?: { atlas: string; byColor: readonly (readonly string[])[]; clouds: readonly string[] };
+  decor?: {
+    atlas: string;
+    byColor: readonly (readonly string[])[];
+    clouds: readonly string[];
+    /** Per colour: what grows on a closed region, and how tall (in cell inradii). */
+    landmarks: readonly (readonly { name: string; h: number }[])[];
+  };
 }
 
 export const THEMES: readonly Theme[] = [
@@ -43,6 +49,12 @@ export const THEMES: readonly Theme[] = [
         ['rock1', 'rock2', 'rock3', 'rock4'],
       ],
       clouds: ['cloud1', 'cloud2', 'cloud3', 'cloud4', 'cloud5', 'cloud6', 'cloud7', 'cloud8'],
+      landmarks: [
+        [{ name: 'duck', h: 0.45 }, { name: 'wrock4', h: 0.6 }, { name: 'duck', h: 0.45 }],
+        [{ name: 'tree1', h: 1.35 }, { name: 'tree2', h: 1.5 }, { name: 'tree3', h: 1.15 }, { name: 'tree4', h: 1.0 }],
+        [{ name: 'sheep', h: 0.62 }],
+        [{ name: 'gold3', h: 0.6 }, { name: 'gold4', h: 0.65 }, { name: 'gold5', h: 0.8 }, { name: 'gold6', h: 0.8 }],
+      ],
     },
   },
 ];

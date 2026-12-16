@@ -302,7 +302,7 @@ function select(i: number): void {
   if (i === selected) rotate(1);
   else {
     selected = i;
-    sfx.rotate();
+    sfx.select();
     refresh();
   }
 }
@@ -364,7 +364,7 @@ function afterMove(res: PlaceResult, k: string): void {
   for (const d of res.questsDone) {
     setTimeout(() => {
       renderer.banner(d.reward ? `Görev tamam: ${SPECIAL_INFO[d.reward].name} kazandın` : `Görev tamam: +${d.points}`);
-      sfx.unlock();
+      sfx.quest();
     }, delay);
     delay += 1200;
   }
@@ -395,7 +395,7 @@ function discard(): void {
   const cost = game.discard(selected);
   if (cost === null) return;
   rotations[selected] = 0;
-  sfx.rotate();
+  sfx.discard();
   refresh();
 }
 
@@ -607,7 +607,7 @@ function levelEnd(): void {
     const total = run.total;
     run = null;
     saveRun();
-    sfx.invalid();
+    sfx.fail();
     showModal(
       `<h2>${record ? 'Yeni sefer rekoru!' : 'Sefer bitti'}</h2>
        <div class="big">${levels} seviye</div>
@@ -693,7 +693,7 @@ function updateDrag(): void {
   else drawSpecialIcon(dragCanvas, game.specials[drag.src.i], game.layout);
   dragEl.style.transform = `translate(${cx}px, ${cy}px) translate(-50%, -50%)`;
   const t = renderer.snapTarget(drag.ghosts, cx, cy);
-  if (t?.k !== drag.target?.k && t) sfx.rotate();
+  if (t?.k !== drag.target?.k && t) sfx.snap();
   drag.target = t;
   dragEl.classList.toggle('snapped', !!t);
 }
@@ -967,7 +967,7 @@ function showMenu(): void {
         x.classList.toggle('on', x === b);
         x.setAttribute('aria-pressed', String(x === b));
       });
-      sfx.rotate();
+      sfx.select();
     }),
   );
   const toggle = (id: string, flip: () => boolean) => {

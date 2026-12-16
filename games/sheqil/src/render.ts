@@ -124,6 +124,7 @@ export class Renderer {
   private skin: Skin | null = null;
   /** Clouds drifting over the board (themes with decorations), in world units. */
   private clouds: Cloud[] = [];
+  private landmarks = new WeakMap<Region, Landmark[]>();
   private cloudAlpha = 0;
   private nextCloud = 0;
   private dt = 16;
@@ -430,6 +431,7 @@ export class Renderer {
       if (c.gold) this.goldRim(c.k, sc);
       if (c.bonus) this.bonusTag(c);
     }
+    this.drawLandmarks(game, ghosts.length > 0);
     this.drawFlashes(game);
     this.drawClouds(game, ghosts.length > 0);
     this.drawGhosts(ghosts, target);
@@ -597,6 +599,44 @@ export class Renderer {
     const sp = DECOR[opts[(h >>> 7) % opts.length]];
     const frame = sp.n > 1 ? Math.floor(this.now / (FRAME_MS[sp.n] ?? 120) + (h >>> 11)) % sp.n : 0;
     return { img, sp, frame, w0, len, jx: ((h >>> 3) & 15) / 15 - 0.5, jy: ((h >>> 19) & 15) / 15 - 0.5 };
+  }
+
+  /**
+   * Closed regions turn into little landscapes (themes with decorations): trees grow on forests, sheep graze on
+   * fields, gold stones turn up on earth and ducks swim on water. One landmark per tile's worth of slices, up to
+   * three. They stand on their spot, drawn back to front, and fade while a tile is dragged so ghosts stay clear.
+   */
+  private drawLandmarks(game: Game, dragging: boolean): void {
+    const t = theme();
+    const img = decorImage(t);
+    if (!t.decor || !img) return;
+    const all: Landmark[] = [];
+    for (const r of game.closedRegions) {
+      let ls = this.landmarks.get(r);
+      if (!ls) {
+        ls = makeLandmarks(game, r, t.decor.landmarks[r.color] ?? [], this.now);
+        this.landmarks.set(r, ls);
+      }
+      all.push(...ls);
+    }
+    if (!all.length) return;
+    all.sort((a, b) => a.y - b.y);
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.imageSmoothingEnabled = this.size * DECOR_TEXEL * this.dpr < 2;
+    ctx.globalAlpha = dragging ? 0.35 : 1;
+    for (const l of all) {
+      const age = (this.now - l.t0) / 420;
+      if (age < 0) continue;
+      const pop = age >= 1 ? 1 : easeOutBack(age);
+      const sp = DECOR[l.name];
+      const frame = sp.n > 1 ? Math.floor(this.now / (FRAME_MS[sp.n] ?? 150) + l.phase) % sp.n : 0;
+      const h = l.h * this.size * pop;
+      const w = (h * sp.w) / sp.h;
+      const p = this.toScreen(l.x, l.y);
+      ctx.drawImage(img, sp.x + frame * sp.w, sp.y, sp.w, sp.h, p.x - w / 2, p.y - h * 0.9, w, h);
+    }
+    ctx.restore();
   }
 
   /**
@@ -842,7 +882,7 @@ function wedgeWorld(g: GridCell, w: number): Pt {
 /** Share of placed tiles that carry a decoration (themes with decorations). */
 const DECOR_CHANCE = 50;
 /** Frame time of animated decorations, by frame count (bushes sway, water foams, the duck bobs). */
-const FRAME_MS: Record<number, number> = { 8: 140, 16: 90, 3: 260 };
+const FRAME_MS: Record<number, number> = { 8: 140, 16: 90, 6: 160, 3: 260 };
 /** World units per decoration texel: half a ground texel, so decorations look finer than the ground. */
 const DECOR_TEXEL = TEXTURE_SPAN / 64 / 2;
 /** World units per cloud texel. */
@@ -858,6 +898,47 @@ interface Decor {
   /** Jitter (−0.5..0.5) for a decoration on a one-colour tile, so they do not all sit dead centre. */
   jx: number;
   jy: number;
+}
+
+/** Something that grows on a closed region: a sprite standing on a world point. */
+interface Landmark {
+  name: string;
+  x: number;
+  y: number;
+  /** Height in world units. */
+  h: number;
+  phase: number;
+  /** When it pops up. */
+  t0: number;
+}
+
+function makeLandmarks(game: Game, r: Region, kinds: readonly { name: string; h: number }[], now: number): Landmark[] {
+  if (!kinds.length) return [];
+  const count = Math.min(3, Math.floor(r.wedges.length / game.n));
+  if (!count) return [];
+  // spread over different tiles of the region, picked by a stable hash
+  const order = [...r.wedges].sort((a, b) => hash(`${a[0]}|${a[1]}`) - hash(`${b[0]}|${b[1]}`));
+  const used = new Set<string>();
+  const out: Landmark[] = [];
+  for (const [k, w] of order) {
+    if (out.length >= count) break;
+    if (used.has(k)) continue;
+    used.add(k);
+    const g = game.cells.get(k)!.g;
+    const p = wedgeWorld(g, w);
+    const h = hash(`${k}:${w}:lm`);
+    const kind = kinds[h % kinds.length];
+    out.push({
+      name: kind.name,
+      // a little towards the cell centre so it stands inside the tile
+      x: g.x + (p.x - g.x) * 0.7,
+      y: g.y + (p.y - g.y) * 0.7,
+      h: kind.h * g.inr,
+      phase: h >>> 8,
+      t0: now + 250 + out.length * 160,
+    });
+  }
+  return out;
 }
 
 interface Cloud {

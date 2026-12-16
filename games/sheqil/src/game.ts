@@ -169,6 +169,8 @@ export class Game {
   turn = 0;
   discards = 0;
   regionsClosed = 0;
+  /** Every region closed so far, in order (the renderer grows landmarks on them). */
+  closedRegions: Region[] = [];
   bestRegion = 0;
   continued = 0;
   maxRing = -1;
@@ -667,6 +669,8 @@ export class Game {
     const v = this.regionValue(wedges);
     this.regionsClosed++;
     this.bestRegion = Math.max(this.bestRegion, v.points);
-    return { color: first.tile![wedges[0][1]], wedges, ...v };
+    const region = { color: first.tile![wedges[0][1]], wedges, ...v };
+    this.closedRegions.push(region);
+    return region;
   }
 }
