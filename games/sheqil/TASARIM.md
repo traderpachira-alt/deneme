@@ -1,4 +1,4 @@
-# Sheqil: tasarım dokümanı (v0.9)
+# Sheqil: tasarım dokümanı (v0.10)
 
 Tessel'in karo eşleştirme fikrinden esinlenen ama kodu sıfırdan yazılmış bir bulmaca oyunu.
 Tessel'den kod, görsel ya da isim alınmadı.
@@ -34,7 +34,7 @@ Yeni oyun ekranında üç düzenden biri seçiliyor. Adreste `?grid=square` ya d
 
 ## Halkalar (bölge sistemi)
 Altıgen düzende:
-| Bölge | Halka | Karo değeri |
+| Bölge | Halka | Dilim değeri |
 |---|---|---|
 | Merkez | 0–1 (7 hücre) | ×3 |
 | Orta halka | 2–3 (30 hücre) | ×2 |
@@ -42,7 +42,11 @@ Altıgen düzende:
 | Ek halkalar (devam) | 5, 6, … | ×½ |
 
 - **Halkalar sırayla açılıyor.** Bir halka, içindeki bölge %75 dolunca açılıyor. Böylece kötü karoyu uzak bir köşeye atıp merkezi korumak mümkün olmuyor.
-- **Bölge puanı:** içindeki karoların halka değerleri toplanıyor. **4 ve üzeri karolu bölgelerde puan ×2**. Sonuç yukarı yuvarlanıyor.
+- **Bölge puanı (v0.10):** bölgedeki her renk dilimi (karonun bir kenarına düşen üçgen parça) ayrı sayılıyor ve bulunduğu halkanın değeri kadar puan veriyor; altın karodaki dilimler 2 kat. Tamamı sarı bir üçgen bölgeye 3 dilim katıyor, tek sarı dilimi olan üçgen 1 dilim, yani ilki 3 kat puan getiriyor. Sonuç yukarı yuvarlanıyor.
+  - Eskiden (v0.9'a kadar) bölgeye değen her karo, bölgeye kaç dilim kattığına bakılmadan tek karo sayılıyordu. 5 karonun birer dilimiyle kurulan küçük bir bölge, 5 tam karoluk bölgeyle aynı puanı alıyordu.
+  - **Büyük bölge ×2:** bölge en az 2 tam karo kadar dilim içeriyorsa (altıgende 12, karede ve baklavada 8, üçgende 6 dilim).
+  - Puan ölçeği değiştiği için rekorlar v0.10'da sıfırlandı (yeni anahtarlar: `sheqil.best2.<düzen>`). "Tek bölgeden N+ puan al" görevinin hedefi kenar sayısıyla büyüyor (altıgende 60/90/120, üçgende 30/45/60).
+  - Simülasyonda (rastgele bot, ortalama skor): altıgen 341 → 534, kare 220 → 293, üçgen 550 → 794, baklava 618 → 888.
 - **Devam:** Tahta dolunca oyuncu ya bitiriyor ya da devam ediyor. Devam ederse düzen kalıyor ve dışına ×½ değerli yeni bir halka ekleniyor.
 
 ## Değiştirme ve yardımcı karo
@@ -118,13 +122,14 @@ Görev ödülü olarak geliyor ve normal karo gibi sürükleniyor.
    - Her açılışta şekil seçimi (ilk ziyarette önce kurallar). Seçim ekranında şekiller oyunun renkleriyle dolu karolar.
    - Karo uymayan bir yere bırakılınca nedeni gösteriliyor: hücre kırmızı çerçeveyle işaretleniyor, rengi uyuşmayan kenarlar kalın kırmızı çiziliyor ve kısa bir açıklama çıkıyor (renk uymuyor / halka kapalı / karoya değmiyor).
 8. **v0.8:** beşgen ve uçurtma kaldırıldı; dört düzen kaldı: altıgen, kare, üçgen, baklava.
-9. **v0.9 (bu sürüm):** yeni menü tasarımı ve seçilebilir temalar (Sade, Tiny Swords dokulu Ada: süsler ve bulut gölgeleriyle).
-10. **Sırada:**
+9. **v0.9:** yeni menü tasarımı ve seçilebilir temalar (Sade, Tiny Swords dokulu Ada: süsler ve bulut gölgeleriyle).
+10. **v0.10 (bu sürüm):** puan karo başına değil, renk dilimi başına; büyük bölge eşiği dilim sayısıyla.
+11. **Sırada:**
    - Karışık şekilli düzenler (kare + üçgen, altıgen + üçgen) ve Penrose gibi periyodik olmayan döşemeler.
    - Tahta özellikleri (×2 hücreler, engeller, farklı tahta şekilleri) ve roguelite seviye yapısı.
    - Günlük meydan okuma ve kapanan bölgelerin küçük manzaralara dönüşmesi.
 
 ## Ayarlanabilir değerler
-- `src/game.ts` dosyasının başında: `CONTINUE_VALUE`, `UNLOCK_THRESHOLD`, `BIG_REGION`, `DISCARD_COST`, `HELPER_CHANCE`, `MULTI_BONUS`, `STREAK_BONUS`, `STREAK_BONUS_MAX`, `QUEST_FALLBACK_POINTS`.
+- `src/game.ts` dosyasının başında: `CONTINUE_VALUE`, `UNLOCK_THRESHOLD`, `BIG_AREA`, `DISCARD_COST`, `HELPER_CHANCE`, `MULTI_BONUS`, `STREAK_BONUS`, `STREAK_BONUS_MAX`, `QUEST_FALLBACK_POINTS`.
 - Görev hedefleri `src/quests.ts` dosyasında.
 - Düzenlerin halkaları ve hücre boyları `src/grid.ts` dosyasında (`ZONES`).

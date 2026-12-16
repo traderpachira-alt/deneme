@@ -287,7 +287,7 @@ export class Renderer {
       x,
       y,
       text: `+${region.points}`,
-      sub: region.big ? `${region.cells.length} karo · ×2` : `${region.cells.length} karo`,
+      sub: region.big ? `${region.wedges.length} dilim · ×2` : `${region.wedges.length} dilim`,
       color: col.light,
       t0,
       big: region.big,
@@ -309,7 +309,7 @@ export class Renderer {
         size: (1.5 + Math.random() * 2.5) / 30,
       });
     }
-    if (region.big) this.shake = { mag: Math.min(10, 2 + region.cells.length * 0.6), t0 };
+    if (region.big) this.shake = { mag: Math.min(10, 2 + (region.wedges.length / game.n) * 1.2), t0 };
   }
 
   /** Gold tiles carry a gold rim. */

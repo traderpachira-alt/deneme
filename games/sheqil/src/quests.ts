@@ -32,7 +32,8 @@ const pick = <T>(rng: Rng, xs: readonly T[]): T => xs[Math.floor(rng() * xs.leng
 const KINDS: QuestKind[] = ['colorSize', 'multi', 'streak', 'bigPoints', 'colorCount'];
 const REWARDS: SpecialKind[] = ['joker', 'gold'];
 
-export function makeQuest(rng: Rng, id: number, avoid: QuestKind[]): Quest {
+/** `edges`: wedges per tile. Regions score per wedge, so point targets grow with it. */
+export function makeQuest(rng: Rng, id: number, avoid: QuestKind[], edges = 6): Quest {
   const kinds = KINDS.filter((k) => !avoid.includes(k));
   const kind = pick(rng, kinds.length ? kinds : KINDS);
   const color = Math.floor(rng() * COLORS.length);
@@ -53,7 +54,7 @@ export function makeQuest(rng: Rng, id: number, avoid: QuestKind[]): Quest {
       return { ...base, n, target: n, text: `Art arda ${n} hamlede bölge kapat` };
     }
     case 'bigPoints': {
-      const n = pick(rng, [20, 30, 40]);
+      const n = pick(rng, [20, 30, 40]) * (edges / 2);
       return { ...base, n, target: 1, text: `Tek bölgeden ${n}+ puan al` };
     }
     case 'colorCount': {

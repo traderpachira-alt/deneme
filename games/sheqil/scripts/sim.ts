@@ -48,6 +48,7 @@ function play(bot: Bot, seed: string) {
   let stuckTurns = 0;
   let bonus = 0;
   let questPts = 0;
+  let big = 0;
   let guard = 0;
   while (!g.isBoardFull() && guard++ < 2000) {
     const moves = g.legalMoves();
@@ -61,10 +62,11 @@ function play(bot: Bot, seed: string) {
     const res = g.place(m.slot, m.k, m.rot);
     if (res) {
       bonus += res.bonus;
+      big += res.regions.filter((r) => r.big).length;
       for (const d of res.questsDone) questPts += d.points;
     }
   }
-  return { bonus, questPts, quests: g.questsDone, score: g.score, stuck: stuckTurns, turns: g.turn, discards: g.discards, full: g.isBoardFull(), regions: g.regionsClosed, best: g.bestRegion };
+  return { bonus, questPts, quests: g.questsDone, score: g.score, stuck: stuckTurns, turns: g.turn, discards: g.discards, full: g.isBoardFull(), regions: g.regionsClosed, big, best: g.bestRegion };
 }
 
 const N = Number(process.argv[2] ?? 200);
@@ -76,6 +78,6 @@ for (const [name, bot] of [
   const avg = (f: (r: (typeof rs)[0]) => number) => (rs.reduce((s, r) => s + f(r), 0) / rs.length).toFixed(1);
   console.log(
     `${name.padEnd(7)} score ${avg((r) => r.score)}  turns ${avg((r) => r.turns)}  discards ${avg((r) => r.discards)}  ` +
-      `full ${((rs.filter((r) => r.full).length / N) * 100).toFixed(0)}%  regions ${avg((r) => r.regions)}  freeSwaps ${avg((r) => r.stuck)}  quests ${avg((r) => r.quests)}  chainBonus ${avg((r) => r.bonus)}  questPts ${avg((r) => r.questPts)}  bestRegion ${avg((r) => r.best)}`,
+      `full ${((rs.filter((r) => r.full).length / N) * 100).toFixed(0)}%  regions ${avg((r) => r.regions)} (big ${avg((r) => r.big)})  freeSwaps ${avg((r) => r.stuck)}  quests ${avg((r) => r.quests)}  chainBonus ${avg((r) => r.bonus)}  questPts ${avg((r) => r.questPts)}  bestRegion ${avg((r) => r.best)}`,
   );
 }

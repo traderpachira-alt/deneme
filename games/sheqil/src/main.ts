@@ -1,5 +1,5 @@
 import { sfx } from './audio';
-import { BIG_MULTIPLIER, BIG_REGION, CONTINUE_VALUE, DISCARD_COST, Game, MULTI_BONUS, STREAK_BONUS, UNLOCK_THRESHOLD, type PlaceResult } from './game';
+import { BIG_MULTIPLIER, CONTINUE_VALUE, DISCARD_COST, Game, MULTI_BONUS, STREAK_BONUS, UNLOCK_THRESHOLD, type PlaceResult } from './game';
 import { SPECIAL_INFO } from './quests';
 import { getLayout, GRID_KINDS, LAYOUT_NAMES, type GridKind } from './grid';
 import { drawSpecialIcon, drawTileIcon, iconUnit, Renderer, type Ghost } from './render';
@@ -26,8 +26,9 @@ const renderer = new Renderer(canvas);
 const isKind = (v: string | null): v is GridKind => GRID_KINDS.includes(v as GridKind);
 /** Board layout of the current game; new games keep the last one chosen. */
 let kind: GridKind = 'hex';
-/** Best scores are kept per layout (the hexagon keeps its original key). */
-const bestKey = () => (kind === 'hex' ? 'sheqil.best' : `sheqil.best.${kind}`);
+/** Best scores are kept per layout. v0.10 scores each colour slice, so records start afresh under new keys. */
+const bestKeyFor = (k: GridKind) => `sheqil.best2.${k}`;
+const bestKey = () => bestKeyFor(kind);
 
 let game: Game;
 let selected = 0;
@@ -372,7 +373,8 @@ function showHelp(then?: () => void): void {
        <li><b>Bölgeyi kapat.</b> Aynı renkli parçalar bölge olur. Bölgenin her kenarı başka bir karoya değince kapanır ve puan verir. Tahtanın sınırı kapatmaz.</li>
      </ol>
      <h3>Puan</h3>
-     <div class="chips"><span>Merkez <b>×3</b></span><span>Orta <b>×2</b></span><span>Dış <b>×1</b></span><span>${BIG_REGION}+ karo <b>×${BIG_MULTIPLIER}</b></span></div>
+     <p>Bölgedeki her <b>renk dilimi</b> ayrı puan verir. Tamamı sarı bir karo, bölgeye ${game.n} dilim katar; tek sarı dilimi olan karo 1 dilim. Her dilimin değeri bulunduğu halkaya bağlı:</p>
+     <div class="chips"><span>Merkez <b>×3</b></span><span>Orta <b>×2</b></span><span>Dış <b>×1</b></span><span>${game.bigWedges}+ dilim <b>×${BIG_MULTIPLIER}</b></span></div>
      <ul>
        <li>Halkalar sırayla açılır: içteki %${Math.round(UNLOCK_THRESHOLD * 100)} dolunca dıştaki açılır.</li>
        <li><b>Zincir:</b> tek karoyla ikinci bölge +${MULTI_BONUS}. Art arda kapanışlar seri yapar: +${STREAK_BONUS}/seri.</li>
@@ -602,7 +604,7 @@ function chooseLayout(launch: boolean): void {
   let pick = kind;
   const cards = GRID_KINDS.map(
     (k) => `<button type="button" class="layout-pick${k === kind ? ' on' : ''}" data-kind="${k}">
-      <canvas></canvas><span>${LAYOUT_NAMES[k]}</span><em>${turnText(k)}</em><em>rekor ${Number(localStorage.getItem(k === 'hex' ? 'sheqil.best' : `sheqil.best.${k}`) ?? 0)}</em></button>`,
+      <canvas></canvas><span>${LAYOUT_NAMES[k]}</span><em>${turnText(k)}</em><em>rekor ${Number(localStorage.getItem(bestKeyFor(k)) ?? 0)}</em></button>`,
   ).join('');
   showModal(
     launch

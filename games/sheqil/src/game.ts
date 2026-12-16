@@ -9,8 +9,8 @@ import { generateTile, NUM_COLORS, rotateTile, type Tile } from './tiles';
 export const CONTINUE_VALUE = 0.5;
 /** A zone opens once the zone inside it is this full. */
 export const UNLOCK_THRESHOLD = 0.75;
-/** Regions with at least this many tiles score double. */
-export const BIG_REGION = 4;
+/** Regions covering at least this many tiles' worth of wedges (BIG_AREA × edges) score double. */
+export const BIG_AREA = 2;
 export const BIG_MULTIPLIER = 2;
 /** Points paid to throw away a tile from a slot. */
 export const DISCARD_COST = 3;
@@ -70,7 +70,7 @@ export interface Region {
   color: number;
   wedges: WedgeRef[];
   cells: string[];
-  /** Sum of the zone values of its tiles, before the size bonus. */
+  /** Sum of the zone values of its wedges, before the size bonus. */
   baseValue: number;
   big: boolean;
   points: number;
@@ -141,7 +141,7 @@ export class Game {
   }
 
   private newQuest(): Quest {
-    return makeQuest(this.rng, ++this.questId, this.quests.map((q) => q.kind));
+    return makeQuest(this.rng, ++this.questId, this.quests.map((q) => q.kind), this.n);
   }
 
   /** Neighbour cell across edge e (only cells on the board), and its touching edge. */
@@ -509,13 +509,22 @@ export class Game {
     return true;
   }
 
+  /** Wedges a region needs to count as big (×2). */
+  get bigWedges(): number {
+    return BIG_AREA * this.n;
+  }
+
+  /**
+   * Every wedge (colour slice) of the region scores its zone's value, doubled on a gold tile. A tile that is all
+   * one colour gives as many points as it has wedges; a tile that lends the region one slice gives one.
+   */
   regionValue(wedges: WedgeRef[]): { cells: string[]; baseValue: number; big: boolean; points: number } {
     const cells = [...new Set(wedges.map(([k]) => k))];
-    const baseValue = cells.reduce((s, k) => {
+    const baseValue = wedges.reduce((s, [k]) => {
       const c = this.cells.get(k)!;
       return s + this.zones[c.zone].value * (c.gold ? 2 : 1);
     }, 0);
-    const big = cells.length >= BIG_REGION;
+    const big = wedges.length >= this.bigWedges;
     return { cells, baseValue, big, points: Math.ceil(baseValue * (big ? BIG_MULTIPLIER : 1)) };
   }
 
