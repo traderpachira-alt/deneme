@@ -52,13 +52,16 @@ Altıgen düzende:
   - Eskiden (v0.9'a kadar) bölgeye değen her karo, bölgeye kaç dilim kattığına bakılmadan tek karo sayılıyordu. 5 karonun birer dilimiyle kurulan küçük bir bölge, 5 tam karoluk bölgeyle aynı puanı alıyordu.
   - **Büyük bölge ×2:** bölge en az 2 tam karo kadar dilim içeriyorsa (altıgende 12, karede ve baklavada 8, üçgende 6 dilim).
   - Puan ölçeği v0.10'da ve halka çarpanları kalkınca v0.11'de yine değişti; rekorlar ikisinde de sıfırlandı (şimdiki anahtarlar: `sheqil.best3.<düzen>`). "Tek bölgeden N+ puan al" görevinin hedefi kenar sayısıyla büyüyor (altıgende 30/45/60, üçgende 15/22/30).
-  - Simülasyonda (v0.11, ortalama skor, rastgele / açgözlü bot): altıgen 303 / 232, kare 170 / 127, üçgen 415 / 332, baklava 515 / 395, kare + üçgen 244 / 210. Hepsinde tahta doluyor.
+  - Simülasyonda (v0.11, ortalama skor, rastgele / açgözlü bot): altıgen 303 / 232, kare 170 / 127, üçgen 415 / 332, baklava 515 / 395, kare + üçgen 244 / 210. Hepsinde tahta doluyor. v0.11.1'deki karo değişikliğinden sonraki değerler "Değiştirme ve yardımcı karo" bölümünde.
 - **Devam:** Tahta dolunca oyuncu ya bitiriyor ya da devam ediyor. Devam ederse düzen kalıyor ve dışına ×½ değerli yeni bir halka ekleniyor.
 
 ## Değiştirme ve yardımcı karo
 - Simülasyonda şu çıktı: çok komşulu hücreler çoğu zaman hiç dolmayan deliklere dönüşüyordu ve hiçbir oyunda tahta dolmadı.
 - **Çözüm:**
   - Yeni gelen her karonun %35 ihtimalle "yardımcı karo" olması. Yardımcı karo, en çok sıkışmış boş hücrelerden birine uyacak şekilde üretiliyor ve rastgele döndürülmüş olarak geliyor.
+  - **v0.11.1:** Yardımcı karo artık sıradan bir rastgele karodan başlıyor: o hücrenin komşu renklerine en çok uyan yöne çevriliyor, sonra sadece komşuya değen kenarlar komşunun rengine boyanıyor. Eskiden serbest kenarlar yandaki rengi uzatıyordu. Oyunun başında hücreler çoğu zaman tek bir karoya değdiği için yardımcı karoların yarısı tek renk çıkıyordu (ilk 10 karonun %14'ü altıgende, %35'i üçgende).
+- **Karo üretimi:** Karo önce kaç renk parçasından oluşacağını seçiyor, sonra parçaların boyunu ve rengini (yan yana parçalar farklı renk). Tek renk ihtimali v0.11.1'de düşürüldü: altıgende %10 → %6, karede ve baklavada %12 → %7, üçgende %20 → %12. Simülasyonda tek renkli karo oranı artık oyun boyunca altıgende %3–5, üçgende %9–11.
+  - Karolarda renk geçişi artınca daha çok bölge kapanıyor (altıgende oyun başına 22 → 32) ve skorlar yükseldi: rastgele / açgözlü bot ortalaması altıgen 423 / 317, kare 227 / 187, üçgen 544 / 579, baklava 600 / 541, kare + üçgen 349 / 333. Tahta yine her oyunda doluyor.
   - "Değiştir" seçili karoyu atıp yenisini getiriyor, bedeli −3 puan.
   - Hiçbir karo sığmıyorsa değiştirme ücretsiz ve yeni karonun sığması garanti.
 - **Sonuç:** Bu ayarlarla simüle edilen 150 oyunun tamamında tahta doldu (`npm run sim`).
@@ -133,7 +136,7 @@ Açılış ekranı artık bir ana ekran: üstte Günlük ve Sefer kartları, alt
   - Hedef: karo sayısı × düzenin karo başı ortalama puanı × seviye katsayısı (1. seviyede 0,32, her seviyede +0,06, en fazla 0,9), 5'e yuvarlanmış.
   - Geçilen her seviyeden sonra üç güçlendirmeden biri seçiliyor: Cepte joker, Bol karo (+4), Ucuz değiş tokuş (1 puan), Zincir ustası (+5 zincir), Geniş gönül (büyük bölge eşiği 1,5 karo), Usta göz (daha çok yardımcı karo).
   - Sefer tarayıcıda saklanıyor (`sheqil.run.current`), yarıda bırakılıp devam edilebiliyor. En iyi sefer: geçilen seviye ve toplam puan (`sheqil.run.best`).
-  - Simülasyonda (`npx tsx scripts/sim-run.ts`) açgözlü bot seviyelerin %57–88'ini, rastgele bot %23–50'sini geçiyor.
+  - Simülasyonda (`npx tsx scripts/sim-run.ts`) açgözlü bot seviyelerin %73–87'sini, rastgele bot %25–65'ini geçiyor. Karo başı ortalama puan v0.11.1'de skorlar yükselince yeniden ayarlandı (altıgen 6,4, kare 4,6, üçgen 5,3, baklava 5,9, kare + üçgen 4,9).
 
 ## Manzaralar (v0.11)
 Ada temasında kapanan bölgeler küçük birer manzaraya dönüşüyor: Orman bölgelerinde ağaçlar, Tarla'da koyunlar, Toprak'ta altın yığınları, Su'da ördek ve kayalar. Bölge büyüdükçe daha çok (en fazla 3) süs çıkıyor; her biri küçük bir zıplamayla beliriyor ve hafifçe hareket ediyor. Karo sürüklenirken soluklaşıyorlar. Görseller yine Tiny Swords paketinden.

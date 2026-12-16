@@ -1,7 +1,7 @@
 import { getLayout, shapeFor, type GridCell, type GridKind, type Layout, type ZoneDef } from './grid';
 import { advanceQuest, makeQuest, type Quest, type SpecialKind } from './quests';
 import { makeRng, type Rng } from './rng';
-import { generateTile, NUM_COLORS, rotateTile, type Tile } from './tiles';
+import { generateTile, rotateTile, type Tile } from './tiles';
 
 // ---- Tunables (see TASARIM.md) ----------------------------------------------
 
@@ -303,21 +303,29 @@ export class Game {
         break;
       }
     }
-    const tile = this.constraints(cell);
+    const need = this.constraints(cell);
     const n = cell.n;
-    // Fill free wedges by extending a neighbouring fixed colour, so tiles keep tidy colour runs.
-    for (let pass = 0; pass < n && tile.some((c) => c === null); pass++) {
-      for (let i = 0; i < n; i++) {
-        if (tile[i] !== null) continue;
-        const left = tile[(i + n - 1) % n];
-        const right = tile[(i + 1) % n];
-        const options = [left, right].filter((c): c is number => c !== null);
-        if (options.length) tile[i] = this.rng() < 0.15 ? Math.floor(this.rng() * NUM_COLORS) : options[Math.floor(this.rng() * options.length)];
+    // Start from ordinary random tiles, turned to match as many fixed edges as they can, and keep the best one.
+    // Then the fixed edges are set. The free edges keep the random tile's colour runs, so a helper tile is no
+    // more often a single colour than any other tile (extending a neighbour's colour made most early ones solid).
+    const rots = this.rotationsFor(n);
+    let best: Tile = [];
+    let bestHits = -1;
+    for (let i = 0; i < 6; i++) {
+      const base = generateTile(this.rng, n);
+      for (const r of rots) {
+        const t = rotateTile(base, r);
+        let hits = this.rng() * 0.5;
+        need.forEach((c, e) => { if (c !== null && t[e] === c) hits++; });
+        if (hits > bestHits) {
+          bestHits = hits;
+          best = t;
+        }
       }
     }
+    const tile = best.map((c, e) => need[e] ?? c);
     // A free random rotation so the fit is not handed over ready-made.
-    const rots = this.rotationsFor(n);
-    return rotateTile(tile.map((c) => c ?? 0), rots[Math.floor(this.rng() * rots.length)]);
+    return rotateTile(tile, rots[Math.floor(this.rng() * rots.length)]);
   }
 
   private addZone(def: ZoneDef, unlocked: boolean): Zone {

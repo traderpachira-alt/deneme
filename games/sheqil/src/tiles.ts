@@ -22,9 +22,9 @@ export function rotateTile(tile: Tile, rot: number): Tile {
 
 // How many contiguous colour runs a tile has, and how likely each is (per edge count).
 const RUN_WEIGHTS: Record<number, Array<[number, number]>> = {
-  6: [[1, 0.1], [2, 0.45], [3, 0.35], [4, 0.1]],
-  4: [[1, 0.12], [2, 0.5], [3, 0.3], [4, 0.08]],
-  3: [[1, 0.2], [2, 0.5], [3, 0.3]],
+  6: [[1, 0.06], [2, 0.47], [3, 0.37], [4, 0.1]],
+  4: [[1, 0.07], [2, 0.53], [3, 0.32], [4, 0.08]],
+  3: [[1, 0.12], [2, 0.55], [3, 0.33]],
 };
 
 function weighted(rng: Rng, n: number): number {

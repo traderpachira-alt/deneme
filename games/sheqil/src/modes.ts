@@ -33,7 +33,7 @@ export function dailyDef(now = new Date()): DailyDef {
 // ---- runs ---------------------------------------------------------------------
 
 /** Points an average placement brings on each layout (from the simulation), to set level targets. */
-const PER_TILE: Record<GridKind, number> = { hex: 4.2, square: 3.0, tri: 3.8, rhomb: 4.4, snub: 3.0 };
+const PER_TILE: Record<GridKind, number> = { hex: 6.4, square: 4.6, tri: 5.3, rhomb: 5.9, snub: 4.9 };
 
 export interface LevelDef {
   level: number;
