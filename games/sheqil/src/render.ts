@@ -1,5 +1,5 @@
 import type { Cell, Game, Region, Special } from './game';
-import type { GridCell, Layout, Pt } from './grid';
+import { shapeFor, type GridCell, type Layout, type Pt } from './grid';
 import type { Tile } from './tiles';
 import { DECOR, type Sprite } from './decor-atlas';
 import { decorImage, TEXTURE_SPAN, textureImages, theme, type Swatch, type Theme } from './theme';
@@ -202,7 +202,7 @@ export class Renderer {
     for (const c of game.cells.values()) {
       if (!c.tile) continue;
       add(c.g);
-      for (let e = 0; e < game.n; e++) {
+      for (let e = 0; e < c.n; e++) {
         const nb = game.neighbour(c, e);
         if (nb) add(nb[0].g);
       }
@@ -260,7 +260,7 @@ export class Renderer {
   dragBox(minUnit = 0): { w: number; h: number; unit: number } {
     const l = this.layout!;
     const unit = Math.max(this.size, minUnit);
-    const b = bounds(l.shape);
+    const b = layoutBounds(l);
     return { w: (b.w * unit) / ICON_FILL, h: (b.h * unit) / ICON_FILL, unit };
   }
 
@@ -344,7 +344,7 @@ export class Renderer {
     const x = clientX - rect.left;
     const y = clientY - rect.top;
     let best: string | null = null;
-    let bestD = this.size * reach(game.layout.shape);
+    let bestD = this.size * layoutReach(game.layout);
     for (const c of game.cells.values()) {
       const p = this.toScreen(c.g.x, c.g.y);
       const d = Math.hypot(p.x - x, p.y - y);
@@ -422,10 +422,13 @@ export class Renderer {
 
     this.drawZoneLines(game);
     for (const c of game.cells.values()) {
+      if (c.rock) this.drawRock(c);
+      else if (c.bonus && !c.tile) this.drawBonusCell(c);
       if (!c.tile) continue;
       const sc = this.placeScale(c.k);
       this.drawTile(c.k, c.tile, c.scored, 1, sc);
       if (c.gold) this.goldRim(c.k, sc);
+      if (c.bonus) this.bonusTag(c);
     }
     this.drawFlashes(game);
     this.drawClouds(game, ghosts.length > 0);
@@ -462,7 +465,7 @@ export class Renderer {
     const x = clientX - rect.left;
     const y = clientY - rect.top;
     let best: Ghost | null = null;
-    let bestD = this.size * (this.layout ? reach(this.layout.shape) : 1) * 1.1;
+    let bestD = this.size * (this.layout ? layoutReach(this.layout) : 1) * 1.1;
     for (const g of ghosts) {
       const c = this.center(g.k);
       const d = Math.hypot(c.x - x, c.y - y);
@@ -483,6 +486,90 @@ export class Renderer {
       return 1;
     }
     return 0.55 + 0.45 * easeOutBack(Math.max(0, t));
+  }
+
+  /** A rock: a dark stone tile (with the theme's rock sprite when it has one). It closes the regions facing it. */
+  private drawRock(c: Cell): void {
+    const ctx = this.ctx;
+    const { x, y } = this.center(c.k);
+    const shape = tileOf(c.g);
+    const s = this.size;
+    ctx.save();
+    roundedPolyPath(ctx, x, y, shape, s);
+    const grd = ctx.createLinearGradient(x, y - c.g.inr * s, x, y + c.g.inr * s);
+    grd.addColorStop(0, '#4a4640');
+    grd.addColorStop(1, '#2c2925');
+    ctx.fillStyle = grd;
+    ctx.fill();
+    ctx.clip();
+    const img = decorImage();
+    const sp = DECOR.rock4;
+    if (img && sp) {
+      ctx.imageSmoothingEnabled = false;
+      const w = c.g.inr * s * 1.5;
+      const h = (w * sp.h) / sp.w;
+      ctx.drawImage(img, sp.x, sp.y, sp.w, sp.h, x - w / 2, y - h / 2, w, h);
+    } else {
+      // a simple stone: a lumpy grey blob with a light top
+      const r = c.g.inr * s * 0.55;
+      ctx.beginPath();
+      const pts = 7;
+      for (let i = 0; i <= pts; i++) {
+        const a = (i / pts) * Math.PI * 2;
+        const rr = r * (0.82 + 0.18 * Math.sin(i * 2.3 + c.g.x));
+        ctx.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr * 0.8);
+      }
+      ctx.fillStyle = '#6d675f';
+      ctx.fill();
+      ctx.beginPath();
+      ctx.ellipse(x - r * 0.15, y - r * 0.28, r * 0.5, r * 0.22, -0.2, 0, Math.PI * 2);
+      ctx.fillStyle = '#8b847a';
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  /** An empty ×2 cell: a dashed outline and its label. */
+  private drawBonusCell(c: Cell): void {
+    const ctx = this.ctx;
+    const { x, y } = this.center(c.k);
+    ctx.save();
+    roundedPolyPath(ctx, x, y, tileOf(c.g), this.size);
+    ctx.fillStyle = 'rgba(242,193,78,0.07)';
+    ctx.fill();
+    ctx.setLineDash([4, 4]);
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = 'rgba(242,193,78,0.55)';
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = 'rgba(242,193,78,0.85)';
+    ctx.font = `700 ${Math.round(Math.max(10, c.g.inr * this.size * 0.55))}px system-ui, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('×2', x, y + 1);
+    ctx.restore();
+  }
+
+  /** A small ×2 tag on a tile that sits on a ×2 cell. */
+  private bonusTag(c: Cell): void {
+    const ctx = this.ctx;
+    const { x, y } = this.center(c.k);
+    const r = Math.max(7, c.g.inr * this.size * 0.26);
+    const ty = y - c.g.inr * this.size * 0.5;
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(x, ty, r, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(20,20,20,0.8)';
+    ctx.fill();
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = GOLD;
+    ctx.stroke();
+    ctx.fillStyle = GOLD;
+    ctx.font = `700 ${Math.round(r * 1.05)}px system-ui, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('×2', x, ty + 0.5);
+    ctx.restore();
   }
 
   /** Draw a placed or ghost tile. Open (unscored) wedges are dimmed so closed regions stand out. */
@@ -583,13 +670,13 @@ export class Renderer {
     ctx.lineCap = 'round';
     for (const c of game.cells.values()) {
       const poly = c.g.poly;
-      for (let d = 0; d < game.n; d++) {
+      for (let d = 0; d < c.n; d++) {
         const n = game.neighbour(c, d)?.[0];
         if (n && n.zone <= c.zone) continue;
         // boundary between this zone and an outer zone (or the board's edge)
         const outer = n ? game.zones[n.zone] : null;
         const a = this.toScreen(poly[d].x, poly[d].y);
-        const b = this.toScreen(poly[(d + 1) % game.n].x, poly[(d + 1) % game.n].y);
+        const b = this.toScreen(poly[(d + 1) % c.n].x, poly[(d + 1) % c.n].y);
         ctx.beginPath();
         ctx.moveTo(a.x, a.y);
         ctx.lineTo(b.x, b.y);
@@ -622,7 +709,8 @@ export class Renderer {
         const c = game.cells.get(k)!;
         if (c.ring === z.maxRing && (!far || c.g.x * dx + c.g.y * dy > far.g.x * dx + far.g.y * dy)) far = c;
       }
-      if (!far) continue;
+      // only locked rings and the cheaper "continue" rings get a badge
+      if (!far || (z.unlocked && z.value === 1)) continue;
       const p = this.toScreen(far.g.x + dx * far.g.inr, far.g.y + dy * far.g.inr);
       const bx = p.x;
       const by = p.y;
@@ -657,7 +745,7 @@ export class Renderer {
         const g = game.cells.get(k)!.g;
         const o = this.toScreen(g.x, g.y);
         const a = this.toScreen(g.poly[w].x, g.poly[w].y);
-        const b = this.toScreen(g.poly[(w + 1) % game.n].x, g.poly[(w + 1) % game.n].y);
+        const b = this.toScreen(g.poly[(w + 1) % g.poly.length].x, g.poly[(w + 1) % g.poly.length].y);
         ctx.beginPath();
         ctx.moveTo(o.x, o.y);
         ctx.lineTo(a.x, a.y);
@@ -928,6 +1016,17 @@ function reach(shape: Pt[]): number {
   return Math.max(...shape.map((p) => Math.hypot(p.x, p.y)));
 }
 
+/** Farthest corner from the centre over all the layout's tile shapes. */
+function layoutReach(layout: Layout): number {
+  return Math.max(...[...layout.shapes.values()].map((sh) => reach(sh.pts)));
+}
+
+/** Bounding box size covering every tile shape of the layout (so squares and triangles share one scale). */
+function layoutBounds(layout: Layout): { w: number; h: number } {
+  const bs = [...layout.shapes.values()].map((sh) => bounds(sh.pts));
+  return { w: Math.max(...bs.map((b) => b.w)), h: Math.max(...bs.map((b) => b.h)) };
+}
+
 function bounds(shape: Pt[]): { w: number; h: number; cx: number; cy: number } {
   const xs = shape.map((p) => p.x);
   const ys = shape.map((p) => p.y);
@@ -1086,7 +1185,7 @@ function drawDecor(
 
 /** Pixels per world unit of the layout's tile drawn into a w×h canvas. */
 export function iconUnit(w: number, h: number, layout: Layout): number {
-  const b = bounds(layout.shape);
+  const b = layoutBounds(layout);
   return Math.min(w / b.w, h / b.h) * ICON_FILL;
 }
 
@@ -1095,7 +1194,7 @@ export function iconUnit(w: number, h: number, layout: Layout): number {
  * With `size` (CSS px) the canvas gets that size outright instead of being measured: iOS Safari can measure a
  * canvas in a freshly opened card before its CSS size applies (as the default 300×150), which squashes the tile.
  */
-function iconCanvas(canvas: HTMLCanvasElement, layout: Layout, size?: number) {
+function iconCanvas(canvas: HTMLCanvasElement, layout: Layout, size?: number, edges = layout.edges) {
   const dpr = Math.min(window.devicePixelRatio || 1, 3);
   if (size) {
     canvas.style.width = `${size}px`;
@@ -1107,22 +1206,51 @@ function iconCanvas(canvas: HTMLCanvasElement, layout: Layout, size?: number) {
   const ctx = canvas.getContext('2d')!;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, rect.width, rect.height);
-  const b = bounds(layout.shape);
+  const pts = shapeFor(layout, edges).pts;
+  const b = bounds(pts);
   const s = iconUnit(rect.width, rect.height, layout);
-  const shape = inset(layout.shape);
+  const shape = inset(pts);
   return { ctx, dpr, s, shape, inr: measure(shape).inr, x: rect.width / 2 - b.cx * s, y: rect.height / 2 - b.cy * s };
 }
 
 /** Draw a tile into a small standalone canvas (the tray slots and the dragged copy). */
 export function drawTileIcon(canvas: HTMLCanvasElement, tile: Tile | null, layout: Layout, size?: number, look?: Theme): void {
-  const { ctx, dpr, s, shape, x, y } = iconCanvas(canvas, layout, size);
+  const { ctx, dpr, s, shape, x, y } = iconCanvas(canvas, layout, size, tile?.length);
   if (!tile) return;
   paintTile(ctx, x, y, shape, s, tile, null, skinFor(ctx, x, y, s, dpr, look), null, dpr);
 }
 
+/**
+ * The start cell and the cells around it, filled with sample colours: shows a mixed layout (a square ringed by
+ * triangles) in the shape picker.
+ */
+export function drawClusterIcon(canvas: HTMLCanvasElement, layout: Layout, size: number): void {
+  const dpr = Math.min(window.devicePixelRatio || 1, 3);
+  canvas.style.width = `${size}px`;
+  canvas.style.height = `${size}px`;
+  canvas.width = Math.round(size * dpr);
+  canvas.height = Math.round(size * dpr);
+  const ctx = canvas.getContext('2d')!;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const start = layout.cells.get(layout.start)!;
+  const cells = [start, ...start.nb.flatMap((k) => (k && layout.cells.get(k) ? [layout.cells.get(k)!] : []))];
+  const xs = cells.flatMap((c) => c.poly.map((p) => p.x));
+  const ys = cells.flatMap((c) => c.poly.map((p) => p.y));
+  const w = Math.max(...xs) - Math.min(...xs);
+  const h = Math.max(...ys) - Math.min(...ys);
+  const s = (size * 0.94) / Math.max(w, h);
+  const ox = size / 2 - ((Math.max(...xs) + Math.min(...xs)) / 2) * s;
+  const oy = size / 2 - ((Math.max(...ys) + Math.min(...ys)) / 2) * s;
+  const skin = skinFor(ctx, ox, oy, s, dpr);
+  cells.forEach((c, i) => {
+    const tile = Array.from({ length: c.poly.length }, (_, e) => (i === 0 ? [0, 1, 2, 3][e % 4] : [2, 3, 1, 0][(i + (e > 0 ? 1 : 0)) % 4]));
+    paintTile(ctx, ox + c.x * s, oy + c.y * s, tileOf(c), s, tile, null, skin, null, dpr);
+  });
+}
+
 /** Tray icon for a special tile. */
 export function drawSpecialIcon(canvas: HTMLCanvasElement, sp: Special, layout: Layout): void {
-  const { ctx, dpr, s, shape, inr, x, y } = iconCanvas(canvas, layout);
+  const { ctx, dpr, s, shape, inr, x, y } = iconCanvas(canvas, layout, undefined, sp.tile?.length);
   // symbols sit inside the shape's incircle
   const sym = s * inr;
   if (sp.kind === 'joker') {

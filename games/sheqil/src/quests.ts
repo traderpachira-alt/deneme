@@ -54,7 +54,7 @@ export function makeQuest(rng: Rng, id: number, avoid: QuestKind[], edges = 6): 
       return { ...base, n, target: n, text: `Art arda ${n} hamlede bölge kapat` };
     }
     case 'bigPoints': {
-      const n = pick(rng, [20, 30, 40]) * (edges / 2);
+      const n = Math.round(pick(rng, [10, 15, 20]) * (edges / 2));
       return { ...base, n, target: 1, text: `Tek bölgeden ${n}+ puan al` };
     }
     case 'colorCount': {

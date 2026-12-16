@@ -1,8 +1,9 @@
 import { sfx } from './audio';
-import { BIG_MULTIPLIER, CONTINUE_VALUE, DISCARD_COST, Game, MULTI_BONUS, STREAK_BONUS, UNLOCK_THRESHOLD, type PlaceResult } from './game';
+import { BIG_MULTIPLIER, CONTINUE_VALUE, DISCARD_COST, Game, MULTI_BONUS, STREAK_BONUS, UNLOCK_THRESHOLD, type GameOptions, type Perks, type PlaceResult } from './game';
+import { dailyDef, levelDef, levelTarget, perkChoices, PERKS, type DailyDef, type Mode } from './modes';
 import { SPECIAL_INFO } from './quests';
 import { getLayout, GRID_KINDS, LAYOUT_NAMES, type GridKind } from './grid';
-import { drawSpecialIcon, drawTileIcon, iconUnit, Renderer, type Ghost } from './render';
+import { drawClusterIcon, drawSpecialIcon, drawTileIcon, iconUnit, Renderer, type Ghost } from './render';
 import { randomSeed } from './rng';
 import { COLORS, rotateTile, type Tile } from './tiles';
 import { setTheme, theme, THEMES, onThemeChange, type ThemeId } from './theme';
@@ -12,6 +13,7 @@ const $ = <T extends HTMLElement>(sel: string) => document.querySelector(sel) as
 const canvas = $<HTMLCanvasElement>('#board');
 const scoreEl = $('#score');
 const bestEl = $('#best');
+const bestLabelEl = $('#best-label');
 const statusEl = $('#status');
 const discardCostEl = $('#discard-cost');
 const slotEls = [...document.querySelectorAll<HTMLButtonElement>('.slot')];
@@ -26,9 +28,43 @@ const renderer = new Renderer(canvas);
 const isKind = (v: string | null): v is GridKind => GRID_KINDS.includes(v as GridKind);
 /** Board layout of the current game; new games keep the last one chosen. */
 let kind: GridKind = 'hex';
-/** Best scores are kept per layout. v0.10 scores each colour slice, so records start afresh under new keys. */
-const bestKeyFor = (k: GridKind) => `sheqil.best2.${k}`;
-const bestKey = () => bestKeyFor(kind);
+/** Best scores are kept per layout. Scores count colour slices (1 point each) since v0.11, so records start afresh under new keys. */
+const bestKeyFor = (k: GridKind) => `sheqil.best3.${k}`;
+const bestKey = () => (mode === 'daily' ? `sheqil.daily.${daily!.date}` : bestKeyFor(kind));
+
+/** Free game, the daily board, or a level of a run. */
+let mode: Mode = 'free';
+let daily: DailyDef | null = null;
+
+/** A run ("Sefer"): levels in a row; it is saved, so a reload can pick it up at the start of its level. */
+interface RunState {
+  seed: string;
+  level: number;
+  /** Points of the levels passed so far. */
+  total: number;
+  perks: Perks;
+  taken: string[];
+}
+let run: RunState | null = null;
+let target = 0;
+let targetHit = false;
+const RUN_KEY = 'sheqil.run.current';
+const RUN_BEST_KEY = 'sheqil.run.best';
+const loadRun = (): RunState | null => {
+  try {
+    return JSON.parse(localStorage.getItem(RUN_KEY) ?? 'null') as RunState | null;
+  } catch {
+    return null;
+  }
+};
+const saveRun = () => (run ? localStorage.setItem(RUN_KEY, JSON.stringify(run)) : localStorage.removeItem(RUN_KEY));
+const runBest = (): { levels: number; total: number } => {
+  try {
+    return JSON.parse(localStorage.getItem(RUN_BEST_KEY) ?? '') as { levels: number; total: number };
+  } catch {
+    return { levels: 0, total: 0 };
+  }
+};
 
 let game: Game;
 let selected = 0;
@@ -70,15 +106,56 @@ function best(): number {
   return Number(localStorage.getItem(bestKey()) ?? 0);
 }
 
+/** A free game (the layout's record counts). */
 function newGame(seed = randomSeed(), grid: GridKind = kind): void {
-  kind = grid;
-  localStorage.setItem('sheqil.grid', kind);
-  game = new Game(seed, kind);
+  mode = 'free';
+  daily = null;
+  localStorage.setItem('sheqil.grid', grid);
+  startGame(seed, grid);
+  setUrl(seed, grid);
+}
+
+/** Free games keep their seed and layout in the address, so a link replays the same game. */
+function setUrl(seed?: string, grid?: GridKind): void {
   const url = new URL(location.href);
-  url.searchParams.set('seed', seed);
-  if (kind === 'hex') url.searchParams.delete('grid');
-  else url.searchParams.set('grid', kind);
+  if (seed) url.searchParams.set('seed', seed);
+  else url.searchParams.delete('seed');
+  if (!grid || grid === 'hex') url.searchParams.delete('grid');
+  else url.searchParams.set('grid', grid);
   history.replaceState(null, '', url);
+}
+
+/** Today's board: the same for everyone, no "continue", a record per day. */
+function startDaily(): void {
+  mode = 'daily';
+  daily = dailyDef();
+  startGame(daily.seed, daily.kind, daily.opts);
+  setUrl();
+  renderer.banner(`Günlük · ${daily.label} · ${LAYOUT_NAMES[kind]}`);
+}
+
+function startRun(resume: boolean): void {
+  run = (resume && loadRun()) || { seed: randomSeed(), level: 1, total: 0, perks: {}, taken: [] };
+  startLevel();
+}
+
+function startLevel(): void {
+  if (!run) return;
+  mode = 'run';
+  daily = null;
+  saveRun();
+  const def = levelDef(run.seed, run.level, run.perks);
+  startGame(def.seed, def.kind, def.opts);
+  target = levelTarget(game, run.level);
+  targetHit = false;
+  setUrl();
+  refreshHud();
+  renderer.banner(`Seviye ${run.level} · ${LAYOUT_NAMES[kind]} · hedef ${target}`);
+}
+
+function startGame(seed: string, grid: GridKind, opts: GameOptions = {}): void {
+  kind = grid;
+  game = new Game(seed, kind, opts);
   selected = 0;
   rotations = [0, 0, 0];
   cancelDrag();
@@ -159,13 +236,22 @@ function refreshHud(): void {
   scoreEl.textContent = String(game.score);
   streakEl.hidden = game.streak < 2;
   streakEl.textContent = `Seri ${game.streak}`;
-  bestEl.textContent = String(Math.max(best(), 0));
+  if (mode === 'run') {
+    bestLabelEl.textContent = 'Hedef';
+    bestEl.textContent = String(target);
+  } else {
+    bestLabelEl.textContent = mode === 'daily' ? 'Bugün' : 'En iyi';
+    bestEl.textContent = String(Math.max(best(), 0));
+  }
+  scoreEl.parentElement!.classList.toggle('reached', mode === 'run' && game.score >= target);
 
-  const stuck = !game.finished && !game.isBoardFull() && !slotFits.some(Boolean);
-  const cost = stuck ? 0 : DISCARD_COST;
+  const stuck = !game.finished && !game.isBoardFull() && !slotFits.some(Boolean) && game.tilesLeft !== 0;
+  const cost = stuck ? 0 : (game.opts.perks?.discardCost ?? DISCARD_COST);
   discardCostEl.textContent = cost ? `−${cost}` : 'ücretsiz';
   statusEl.classList.toggle('warn', stuck);
+  const prefix = mode === 'run' && game.tilesLeft !== null ? `Seviye ${run?.level} · ${game.tilesLeft} karo kaldı · ` : '';
   if (game.finished) statusEl.textContent = 'Oyun bitti.';
+  else if (game.tilesLeft === 0) statusEl.textContent = 'Karolar bitti.';
   else if (game.isBoardFull()) statusEl.textContent = 'Tahta doldu!';
   else if (stuck) statusEl.textContent = 'Hiçbir karo sığmıyor: "Değiştir" şimdi ücretsiz ve sığan bir karo getirir.';
   else {
@@ -173,8 +259,8 @@ function refreshHud(): void {
     if (locked) {
       const inner = game.zones[locked.idx - 1];
       const need = game.unlockNeed(inner);
-      statusEl.textContent = `${locked.name} (×${fmt(locked.value)}) için ${inner.name.toLowerCase()} bölgesine ${need} karo daha`;
-    } else statusEl.textContent = 'Bütün halkalar açık: tahtayı doldur!';
+      statusEl.textContent = `${prefix}${locked.name} için ${inner.name.toLowerCase()} bölgesine ${need} karo daha`;
+    } else statusEl.textContent = prefix ? prefix.slice(0, -3) : 'Bütün halkalar açık: tahtayı doldur!';
   }
 }
 
@@ -203,7 +289,7 @@ function ghostsFor(raw: Tile, cur: number): Ghost[] {
   for (const c of game.frontier()) {
     const rots = game.validRotations(c.k, raw);
     if (!rots.length) continue;
-    const n = game.n;
+    const n = raw.length;
     const rot = rots.includes(cur) ? cur : rots.reduce((a, b) => ((a - cur + n) % n <= (b - cur + n) % n ? a : b));
     out.push({ k: c.k, rot, tile: rotateTile(raw, rot) });
   }
@@ -223,7 +309,8 @@ function select(i: number): void {
 
 function rotate(dir: number): void {
   // only turns that map the shape onto itself (a rhombus only turns 180°)
-  const turns = game.layout.rotations;
+  const t = game.slots[selected];
+  const turns = game.rotationsFor(t ? t.length : game.n);
   const el = slotEls[selected].querySelector('canvas')!;
   if (turns.length < 2) {
     sfx.invalid();
@@ -284,14 +371,23 @@ function afterMove(res: PlaceResult, k: string): void {
   if (res.unlockedZone !== null) {
     const z = game.zones[res.unlockedZone];
     setTimeout(() => {
-      renderer.banner(`${z.name} açıldı: ×${fmt(z.value)}`);
+      renderer.banner(z.value === 1 ? `${z.name} açıldı` : `${z.name} açıldı: ×${fmt(z.value)}`);
       sfx.unlock();
     }, delay);
   }
-  if (game.score > best()) localStorage.setItem(bestKey(), String(game.score));
+  if (mode !== 'run' && game.score > best()) localStorage.setItem(bestKey(), String(game.score));
   renderer.frameShape(game);
   refresh();
-  if (res.boardFull) setTimeout(boardFull, 1100);
+  if (mode === 'run') {
+    if (!targetHit && game.score >= target) {
+      targetHit = true;
+      setTimeout(() => {
+        renderer.banner(game.tilesLeft ? 'Hedef tamam! Kalan karolar ek puan' : 'Hedef tamam!');
+        sfx.fanfare();
+      }, delay + 300);
+    }
+    if (game.outOfPlay) setTimeout(levelEnd, 1300);
+  } else if (res.boardFull) setTimeout(mode === 'daily' ? finishDaily : boardFull, 1100);
 }
 
 function discard(): void {
@@ -373,13 +469,25 @@ function showHelp(then?: () => void): void {
        <li><b>Bölgeyi kapat.</b> Aynı renkli parçalar bölge olur. Bölgenin her kenarı başka bir karoya değince kapanır ve puan verir. Tahtanın sınırı kapatmaz.</li>
      </ol>
      <h3>Puan</h3>
-     <p>Bölgedeki her <b>renk dilimi</b> ayrı puan verir. Tamamı sarı bir karo, bölgeye ${game.n} dilim katar; tek sarı dilimi olan karo 1 dilim. Her dilimin değeri bulunduğu halkaya bağlı:</p>
-     <div class="chips"><span>Merkez <b>×3</b></span><span>Orta <b>×2</b></span><span>Dış <b>×1</b></span><span>${game.bigWedges}+ dilim <b>×${BIG_MULTIPLIER}</b></span></div>
+     <p>Bölgedeki her <b>renk dilimi</b> 1 puan. Tamamı sarı bir karo bölgeye ${game.n} dilim katar, tek sarı dilimi olan karo 1 dilim.</p>
+     <div class="chips"><span>1 dilim <b>1 puan</b></span><span>${game.bigWedges}+ dilim <b>×${BIG_MULTIPLIER}</b></span><span>Altın karo <b>×2</b></span></div>
      <ul>
        <li>Halkalar sırayla açılır: içteki %${Math.round(UNLOCK_THRESHOLD * 100)} dolunca dıştaki açılır.</li>
        <li><b>Zincir:</b> tek karoyla ikinci bölge +${MULTI_BONUS}. Art arda kapanışlar seri yapar: +${STREAK_BONUS}/seri.</li>
        <li>Tahta dolunca <b>devam</b> edebilirsin: yeni dış halka ×½ değerinde.</li>
        <li><b>Değiştir</b> seçili karoyu atar (−${DISCARD_COST}). Hiçbir karo sığmıyorsa ücretsiz.</li>
+     </ul>
+     <h3>Tahta</h3>
+     <ul>
+       <li><b>Kaya:</b> üstüne karo konmaz ama ona bakan dilimler kapanmış sayılır, bölgeleri kapatmana yardım eder.</li>
+       <li><b>×2 hücre:</b> oraya koyduğun karonun dilimleri 2 kat puan verir.</li>
+       <li><b>Kare + üçgen</b> tahtada kareler kare, üçgenler üçgen boşluklara oturur.</li>
+     </ul>
+     <h3>Oyun türleri</h3>
+     <ul>
+       <li><b>Günlük:</b> her gün herkese aynı tahta ve aynı karo sırası. Tahta dolunca biter.</li>
+       <li><b>Sefer:</b> her seviyede sınırlı karo ve bir puan hedefi var. Hedefe ulaşırsan bir ödül seçip sonraki seviyeye geçersin, ulaşamazsan sefer biter.</li>
+       <li><b>Serbest:</b> istediğin şekilde, tahta dolunca istersen devam.</li>
      </ul>
      <h3>Görevler</h3>
      <p>Üstte hep 3 görev var. Biten görev özel bir karo verir:</p>
@@ -440,8 +548,101 @@ function finish(): void {
      <p class="muted">Tohum: <b>${game.seed}</b>. Aynı tohum aynı karo sırasını verir (adres çubuğundaki ?seed=).</p>`,
     [
       { label: 'Aynı tohumla tekrar', action: () => newGame(game.seed) },
+      { label: 'Ana ekran', action: () => chooseLayout(true) },
       { label: 'Yeni oyun', primary: true, action: () => newGame() },
     ],
+  );
+}
+
+/** The daily board is over: today's record and a result to share. */
+function finishDaily(): void {
+  if (!daily) return finish();
+  game.finish();
+  // the record is written as the score grows, so a score equal to it is today's record
+  const prev = best();
+  const record = game.score >= prev && game.score > 0;
+  if (game.score > prev) localStorage.setItem(bestKey(), String(game.score));
+  refresh();
+  sfx.fanfare();
+  const d = daily;
+  const text = `Sheqil · Günlük ${d.label} · ${LAYOUT_NAMES[kind]}\n${game.score} puan · ${game.regionsClosed} bölge · en büyüğü ${game.bestRegion}\n${location.origin}${location.pathname}`;
+  showModal(
+    `<h2>${record ? 'Bugünün rekoru!' : 'Günlük bitti'}</h2>
+     <div class="big">${game.score}</div>
+     <p>${d.label} · ${LAYOUT_NAMES[kind]}. ${game.regionsClosed} bölge kapattın, en büyüğü ${game.bestRegion} puan.
+     ${record ? '' : `Bugünkü en iyin: <b>${prev}</b>.`}</p>
+     <p class="muted">Herkes bugün aynı tahtayla, aynı karo sırasıyla oynuyor. Yarın yeni bir tahta gelir.</p>`,
+    [
+      { label: 'Ana ekran', action: () => chooseLayout(true) },
+      { label: 'Tekrar dene', action: startDaily },
+      { label: 'Paylaş', primary: true, action: () => share(text) },
+    ],
+  );
+}
+
+async function share(text: string): Promise<void> {
+  try {
+    if (navigator.share) await navigator.share({ text });
+    else {
+      await navigator.clipboard.writeText(text);
+      renderer.banner('Sonuç panoya kopyalandı');
+    }
+  } catch {
+    /* the user closed the share sheet */
+  }
+}
+
+/** A run level is over (tiles used up, board full or ended by hand): pass and pick a perk, or the run ends. */
+function levelEnd(): void {
+  if (!run || game.finished) return;
+  game.finish();
+  refresh();
+  const passed = game.score >= target;
+  run.total += game.score;
+  if (!passed) {
+    const levels = run.level - 1;
+    const prev = runBest();
+    const record = levels > prev.levels || (levels === prev.levels && run.total > prev.total);
+    if (record) localStorage.setItem(RUN_BEST_KEY, JSON.stringify({ levels, total: run.total }));
+    const total = run.total;
+    run = null;
+    saveRun();
+    sfx.invalid();
+    showModal(
+      `<h2>${record ? 'Yeni sefer rekoru!' : 'Sefer bitti'}</h2>
+       <div class="big">${levels} seviye</div>
+       <p>Bu seviyede ${game.score}/${target} puan yaptın. Toplam ${total} puan.</p>
+       <p class="muted">En iyi seferin: ${Math.max(levels, prev.levels)} seviye.</p>`,
+      [
+        { label: 'Ana ekran', action: () => chooseLayout(true) },
+        { label: 'Yeni sefer', primary: true, action: () => startRun(false) },
+      ],
+    );
+    return;
+  }
+  sfx.fanfare();
+  const choices = perkChoices(run.seed, run.level, run.taken);
+  const cards = choices
+    .map((p) => `<button type="button" class="perk" data-perk="${p.id}"><b>${p.name}</b><span>${p.desc}</span></button>`)
+    .join('');
+  const owned = run.taken.map((id) => PERKS.find((p) => p.id === id)?.name).filter(Boolean);
+  showModal(
+    `<h2>Seviye ${run.level} geçildi!</h2>
+     <div class="big">${game.score}<small> / ${target}</small></div>
+     <p>Toplam ${run.total} puan. Sonraki seviye için bir ödül seç:</p>
+     <div class="perks">${cards}</div>
+     ${owned.length ? `<p class="muted">Ödüllerin: ${owned.join(', ')}</p>` : ''}`,
+    [],
+  );
+  modalBody.querySelectorAll<HTMLButtonElement>('.perk').forEach((b) =>
+    b.addEventListener('click', () => {
+      const p = PERKS.find((x) => x.id === b.dataset.perk)!;
+      run!.perks = p.apply(run!.perks);
+      run!.taken.push(p.id);
+      run!.level++;
+      closeModal();
+      startLevel();
+    }),
   );
 }
 
@@ -531,6 +732,8 @@ function explainDrop(d: Drag): void {
     const inner = z ? game.zones[z.idx - 1] : null;
     renderer.banner(inner ? `Bu halka kapalı: önce ${game.unlockNeed(inner)} karo daha` : 'Bu halka henüz kapalı');
   } else if (why.reason === 'apart') renderer.banner('Karo, tahtadaki bir karoya değmeli');
+  else if (why.reason === 'rock') renderer.banner('Kayanın üstüne karo konmaz');
+  else if (why.reason === 'shape') renderer.banner(raw?.length === 3 ? 'Bu üçgen: üçgen bir boşluğa koy' : 'Bu kare: kare bir boşluğa koy');
   else renderer.banner('Kırmızı kenarların rengi uymuyor');
 }
 
@@ -587,67 +790,93 @@ const SAMPLE: Record<GridKind, Tile> = {
   square: [0, 1, 2, 3],
   tri: [0, 2, 1],
   rhomb: [3, 2, 0, 1],
+  snub: [0, 1, 2, 3],
 };
 
 /** "6 kenar", plus how the tile can turn when it cannot turn freely. */
 function turnText(k: GridKind): string {
   const l = getLayout(k);
+  if (l.shapes.size > 1) return `${[...l.shapes.keys()].sort().join(' ve ')} kenar`;
   const r = l.rotations.length;
   return `${l.edges} kenar${r === 1 ? ' · dönmez' : r < l.edges ? ` · ${r} yön` : ''}`;
 }
 
 /**
- * Pick a board layout. At launch a tap on a shape starts right away; from the menu it asks to confirm,
- * because the running game is lost.
+ * Home: the daily board, a run, or a free game on one of the layouts. At launch a tap starts right away; from the
+ * menu too (the running game is lost, which the sheet says).
  */
 function chooseLayout(launch: boolean): void {
-  let pick = kind;
   const cards = GRID_KINDS.map(
-    (k) => `<button type="button" class="layout-pick${k === kind ? ' on' : ''}" data-kind="${k}">
+    (k) => `<button type="button" class="layout-pick${mode === 'free' && k === kind ? ' on' : ''}" data-kind="${k}">
       <canvas></canvas><span>${LAYOUT_NAMES[k]}</span><em>${turnText(k)}</em><em>rekor ${Number(localStorage.getItem(bestKeyFor(k)) ?? 0)}</em></button>`,
   ).join('');
+  const d = dailyDef();
+  const dBest = Number(localStorage.getItem(`sheqil.daily.${d.date}`) ?? 0);
+  const saved = loadRun();
+  const rb = runBest();
   showModal(
-    launch
-      ? `<h2>Hangi şekille oynamak istersin?</h2>
-         <div class="layouts">${cards}</div>
-         <p class="muted">Sonra menüdeki "Yeni oyun"dan değiştirebilirsin. Her şeklin rekoru ayrı tutulur.</p>`
-      : `<h2>Yeni oyun</h2>
-         <p class="muted">Tahta düzenini seç. Her düzenin rekoru ayrı tutulur.</p>
-         <div class="layouts">${cards}</div>
-         <p class="muted">Şu anki oyun kaybolacak.</p>`,
-    launch
-      ? []
-      : [
-          { label: 'Vazgeç', action: () => {} },
-          { label: 'Başla', primary: true, action: () => newGame(undefined, pick) },
-        ],
+    `<h2>${launch ? 'Ne oynamak istersin?' : 'Yeni oyun'}</h2>
+     <div class="modes">
+       <button type="button" class="mode-card" data-mode="daily">
+         <i class="m-ico" style="--tint:#d08a1c">${ICON.calendar}</i>
+         <span><b>Günlük</b><em>${d.label} · ${LAYOUT_NAMES[d.kind]} · herkese aynı tahta</em></span>
+         <em class="mode-rec">${dBest ? `bugün ${dBest}` : 'yeni'}</em></button>
+       <button type="button" class="mode-card" data-mode="run">
+         <i class="m-ico" style="--tint:#8a63c9">${ICON.flag}</i>
+         <span><b>Sefer</b><em>${saved ? `Devam et: ${saved.level}. seviye · ${saved.total} puan` : 'Seviyeleri geç, her seviyede bir ödül seç'}</em></span>
+         <em class="mode-rec">${rb.levels ? `en iyi ${rb.levels}. sv` : ''}</em></button>
+       ${saved ? '<button type="button" class="link" data-mode="run-new">Yeni sefer başlat</button>' : ''}
+     </div>
+     <h3>Serbest oyun</h3>
+     <div class="layouts">${cards}</div>
+     ${launch ? '' : '<p class="muted">Şu anki oyun kaybolacak.</p>'}`,
+    launch ? [] : [{ label: 'Vazgeç', action: () => {} }],
     { cls: 'picker', dismissible: !launch },
   );
+  const go = (f: () => void) => () => {
+    closeModal();
+    f();
+  };
+  modalBody.querySelector('[data-mode=daily]')!.addEventListener('click', go(startDaily));
+  modalBody.querySelector('[data-mode=run]')!.addEventListener('click', go(() => startRun(true)));
+  modalBody.querySelector('[data-mode=run-new]')?.addEventListener('click', go(() => startRun(false)));
   modalBody.querySelectorAll<HTMLButtonElement>('.layout-pick').forEach((b) => {
     const k = b.dataset.kind as GridKind;
     const cv = b.querySelector('canvas')!;
-    const draw = () => drawTileIcon(cv, SAMPLE[k], getLayout(k), PICK_ICON);
+    const draw = () => (getLayout(k).shapes.size > 1 ? drawClusterIcon(cv, getLayout(k), PICK_ICON) : drawTileIcon(cv, SAMPLE[k], getLayout(k), PICK_ICON));
     draw();
     requestAnimationFrame(draw); // once more after the card has been laid out
-    b.addEventListener('click', () => {
-      pick = k;
-      modalBody.querySelectorAll('.layout-pick').forEach((x) => x.classList.toggle('on', x === b));
-      if (launch) {
-        closeModal();
-        // a shared link's seed is kept; the layout is the one just picked
-        if (pick !== kind) newGame(game.seed, pick);
-      }
-    });
+    b.addEventListener(
+      'click',
+      go(() => {
+        // at launch a shared link's free game is kept when its layout is picked
+        if (launch && mode === 'free' && k === kind && game.turn === 0) return;
+        newGame(launch ? game.seed : undefined, k);
+      }),
+    );
   });
 }
 
 function askEnd(): void {
-  if (game.finished) return finish();
+  if (mode === 'run') {
+    if (game.finished) return;
+    const ok = game.score >= target;
+    return showModal(
+      `<h2>Seviyeyi bitir?</h2><p>${game.score}/${target} puan. ${ok ? 'Hedefe ulaştın: sonraki seviyeye geçersin.' : 'Hedefe ulaşmadın: sefer biter.'}</p>`,
+      [
+        { label: 'Vazgeç', action: () => {} },
+        { label: 'Bitir', primary: true, action: levelEnd },
+      ],
+      { dismissible: true },
+    );
+  }
+  const end = mode === 'daily' ? finishDaily : finish;
+  if (game.finished) return end();
   showModal(
     '<h2>Oyunu bitir?</h2><p>Şu anki skorun kaydedilir.</p>',
     [
       { label: 'Vazgeç', action: () => {} },
-      { label: 'Bitir', primary: true, action: finish },
+      { label: 'Bitir', primary: true, action: end },
     ],
     { dismissible: true },
   );
@@ -663,8 +892,17 @@ const ICON = {
   end: svg('<path d="M6 21V4"/><path d="M6 4h11l-2.5 4L17 12H6"/>'),
   chevron: svg('<path d="m9 6 6 6-6 6"/>'),
   close: svg('<path d="M6 6l12 12M18 6 6 18"/>'),
+  calendar: svg('<rect x="4" y="5" width="16" height="15" rx="2.5"/><path d="M4 10h16M9 3v4M15 3v4"/>'),
+  flag: svg('<path d="M6 21V4"/><path d="M6 4h11l-2.5 4L17 12H6"/>'),
   check: svg('<path d="m5 12.5 4.5 4.5L19 7.5"/>'),
 };
+
+/** What is being played, for the menu header. */
+function modeLine(): string {
+  if (mode === 'run' && run) return `Sefer · ${run.level}. seviye · ${LAYOUT_NAMES[kind]}`;
+  if (mode === 'daily' && daily) return `Günlük · ${daily.label} · ${LAYOUT_NAMES[kind]}`;
+  return `${LAYOUT_NAMES[kind]} tahta`;
+}
 
 /** A sample tile with all four terrains, for the theme previews and the menu header. */
 const THEME_SAMPLE: Tile = [0, 0, 1, 2, 2, 3];
@@ -684,13 +922,12 @@ function showMenu(): void {
   showModal(
     `<header class="m-head">
        <canvas class="m-logo"></canvas>
-       <div class="m-title"><h2>Sheqil</h2><p>${LAYOUT_NAMES[kind]} tahta</p></div>
+       <div class="m-title"><h2>Sheqil</h2><p>${modeLine()}</p></div>
        <button type="button" class="m-close" aria-label="Kapat">${ICON.close}</button>
      </header>
      <div class="m-stats">
        <div><b>${game.score}</b><span>Skor</span></div>
-       <div><b>${best()}</b><span>Rekor</span></div>
-       <div><b>${placed}</b><span>Karo</span></div>
+       ${mode === 'run' ? `<div><b>${target}</b><span>Hedef</span></div><div><b>${game.tilesLeft}</b><span>Karo kaldı</span></div>` : `<div><b>${best()}</b><span>${mode === 'daily' ? 'Bugün' : 'Rekor'}</span></div><div><b>${placed}</b><span>Karo</span></div>`}
      </div>
      <h3>Görünüm</h3>
      <div class="m-themes">${themes}</div>

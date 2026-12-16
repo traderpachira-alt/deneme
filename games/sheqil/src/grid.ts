@@ -1,11 +1,12 @@
-// Board layouts. Every layout is a set of convex polygon cells in world units (y down), all the same shape.
+// Board layouts. Every layout is a set of convex polygon cells in world units (y down). Most use one shape;
+// the mixed layout (snub square) has squares and triangles, told apart by their edge count.
 // A cell's corners run clockwise on screen; edge/wedge i lies between corner i and corner i+1.
 // Corners are numbered the same way in every cell (from the same corner of the shape), so a tile's
 // wedge i always lands on the same part of the shape, whichever way the cell is turned.
 // The game only needs: each edge's neighbour cell and which of the neighbour's edges touches it.
 import { corner, hexToPixel, SQRT3 } from './hex';
 
-export type GridKind = 'hex' | 'square' | 'tri' | 'rhomb';
+export type GridKind = 'hex' | 'square' | 'tri' | 'rhomb' | 'snub';
 
 export interface Pt {
   x: number;
@@ -35,13 +36,24 @@ export interface ZoneDef {
   name: string;
 }
 
-export interface Layout {
-  kind: GridKind;
-  name: string;
-  /** Edges (and wedges) per cell. */
+/** One tile shape of a layout. */
+export interface ShapeDef {
   edges: number;
   /** Turns that map the shape onto itself (in edge steps). A hexagon has 0..5, a rhombus 0 and 2. */
   rotations: number[];
+  /** As the tray shows it: corners relative to the centre, world units. */
+  pts: Pt[];
+}
+
+export interface Layout {
+  kind: GridKind;
+  name: string;
+  /** Edges (and wedges) of the layout's main (largest) shape. */
+  edges: number;
+  /** Turns of the main shape. */
+  rotations: number[];
+  /** Every shape the layout has, by edge count (one entry for all but the mixed layout). */
+  shapes: Map<number, ShapeDef>;
   /** Zones from the centre outwards. */
   zones: ZoneDef[];
   /** Cell the game starts with a tile on. */
@@ -55,8 +67,9 @@ export interface Layout {
 export const EXTRA_RINGS = 6;
 
 const zones3 = (a: number, b: number, c: number): ZoneDef[] => [
-  { minRing: 0, maxRing: a, value: 3, name: 'Merkez' },
-  { minRing: a + 1, maxRing: b, value: 2, name: 'Orta halka' },
+  // Rings only gate where tiles may go (each opens when the one inside is full enough); every slice is worth 1.
+  { minRing: 0, maxRing: a, value: 1, name: 'Merkez' },
+  { minRing: a + 1, maxRing: b, value: 1, name: 'Orta halka' },
   { minRing: b + 1, maxRing: c, value: 1, name: 'Dış halka' },
 ];
 
@@ -65,16 +78,23 @@ const ZONES: Record<GridKind, ZoneDef[]> = {
   square: zones3(1, 2, 3),
   tri: zones3(1, 2, 3),
   rhomb: zones3(1, 2, 3),
+  snub: zones3(1, 2, 3),
 };
 
-export const GRID_KINDS: GridKind[] = ['hex', 'square', 'tri', 'rhomb'];
+export const GRID_KINDS: GridKind[] = ['hex', 'square', 'tri', 'rhomb', 'snub'];
 
 export const LAYOUT_NAMES: Record<GridKind, string> = {
   hex: 'Altıgen',
   square: 'Kare',
   tri: 'Üçgen',
   rhomb: 'Baklava',
+  snub: 'Kare + üçgen',
 };
+
+/** The shape a tile with `edges` wedges takes in this layout. */
+export function shapeFor(layout: Layout, edges: number): ShapeDef {
+  return layout.shapes.get(edges) ?? layout.shapes.get(layout.edges)!;
+}
 
 const r4 = (v: number) => Math.round(v * 1e4) / 1e4;
 const vkey = (p: Pt) => `${r4(p.x)},${r4(p.y)}`;
@@ -122,6 +142,39 @@ function rawCells(kind: GridKind, extent: number): RawCell[] {
     for (const c of hexCentres(extent, R)) {
       const v = (i: number) => at(c, corner(i, R));
       for (const i of [0, 2, 4]) out.push([c, v(i), v(i + 1), v(i + 2)]);
+    }
+  } else if (kind === 'snub') {
+    // snub square tiling (3.3.4.3.4): squares on a square lattice, turned +15° and −15° in a checkerboard,
+    // touching only at corners; the gaps between them are equilateral triangles
+    const a = 1.7; // side
+    const d = a * Math.sqrt(2 + Math.sqrt(3)); // lattice period: area of 2 squares + 4 triangles
+    const phi = Math.PI / 12;
+    const sq = (cx: number, cy: number, rot: number): Pt[] =>
+      Array.from({ length: 4 }, (_, k) => {
+        const t = rot + Math.PI / 4 + (k * Math.PI) / 2;
+        return { x: cx + (Math.cos(t) * a) / Math.SQRT2, y: cy + (Math.sin(t) * a) / Math.SQRT2 };
+      });
+    const squares: Pt[][] = [];
+    for (let i = -extent; i <= extent; i++)
+      for (let j = -extent; j <= extent; j++) squares.push(sq(i * d, j * d, phi), sq((i + 0.5) * d, (j + 0.5) * d, -phi));
+    out.push(...squares);
+    // triangles: three corners at unit (side) distance from each other
+    const verts = new Map<string, Pt>();
+    for (const s of squares) for (const p of s) verts.set(vkey(p), p);
+    const vs = [...verts.values()];
+    const near = (p: Pt, q: Pt) => Math.abs(Math.hypot(p.x - q.x, p.y - q.y) - a) < 1e-6;
+    const tris = new Set<string>();
+    for (const p of vs) {
+      const ns = vs.filter((q) => q !== p && near(p, q));
+      for (let x = 0; x < ns.length; x++)
+        for (let y = x + 1; y < ns.length; y++) {
+          if (!near(ns[x], ns[y])) continue;
+          const tri = [p, ns[x], ns[y]];
+          const key = tri.map(vkey).sort().join('|');
+          if (tris.has(key)) continue;
+          tris.add(key);
+          out.push(tri);
+        }
     }
   }
   // make every polygon clockwise on screen (positive signed area with y down)
@@ -172,6 +225,7 @@ function canonical(poly: Pt[]): Pt[] {
  * orientation that sits best: lowest, then with its weight at the bottom (a triangle on its base, a flat rhombus).
  */
 function trayShape(cells: GridCell[]): Pt[] {
+  if (!cells.length) return [];
   const score = (c: GridCell) => {
     const ys = c.poly.map((p) => p.y);
     const h = Math.max(...ys) - Math.min(...ys);
@@ -180,6 +234,23 @@ function trayShape(cells: GridCell[]): Pt[] {
   };
   const best = cells.reduce((a, b) => (score(b) < score(a) ? b : a));
   return best.poly.map((p) => ({ x: p.x - best.x, y: p.y - best.y }));
+}
+
+/** Layouts whose cells all sit at a slant (the mixed board turns its squares by ±15°). */
+const shapesTilted = (kind: GridKind) => kind === 'snub';
+
+/** Turn a shape so that its lowest edge lies flat: a square stands square and a triangle sits on its base. */
+function levelled(pts: Pt[]): Pt[] {
+  const n = pts.length;
+  let best = 0;
+  for (let i = 1; i < n; i++) if (pts[i].y + pts[(i + 1) % n].y > pts[best].y + pts[(best + 1) % n].y) best = i;
+  const a = pts[best];
+  const b = pts[(best + 1) % n];
+  // corners run clockwise on screen, so a bottom edge runs right to left: turn the edge to point that way
+  const ang = Math.PI - Math.atan2(b.y - a.y, b.x - a.x);
+  const cf = Math.cos(ang);
+  const sf = Math.sin(ang);
+  return pts.map((p) => ({ x: p.x * cf - p.y * sf, y: p.x * sf + p.y * cf }));
 }
 
 const cache = new Map<GridKind, Layout>();
@@ -260,17 +331,29 @@ export function getLayout(kind: GridKind): Layout {
   // the start cell: the ring-0 cell closest to the origin, then the highest, then the rightmost
   const ring0 = kept.filter((c) => c.ring === 0).sort((a, b) => Math.hypot(a.x, a.y) - Math.hypot(b.x, b.y) || a.y - b.y || b.x - a.x);
   const startCell = ring0[0];
-  const sig = signature(startCell.poly);
-  const edges = startCell.poly.length;
+  // one shape per edge count; tray orientation from the cells near the centre
+  const shapes = new Map<number, ShapeDef>();
+  for (const n of [...new Set(kept.map((c) => c.poly.length))].sort((x, y) => y - x)) {
+    const ofN = kept.filter((c) => c.poly.length === n);
+    const sig = signature(ofN[0].poly);
+    const inner = ofN.filter((c) => c.ring === Math.min(...ofN.map((o) => o.ring)));
+    shapes.set(n, {
+      edges: n,
+      rotations: Array.from({ length: n }, (_, r) => r).filter((r) => rotated(sig, r).join('|') === sig.join('|')),
+      pts: shapesTilted(kind) ? levelled(trayShape(inner)) : trayShape(inner),
+    });
+  }
+  const main = shapes.values().next().value!;
   const layout: Layout = {
     kind,
     name: LAYOUT_NAMES[kind],
-    edges,
-    rotations: Array.from({ length: edges }, (_, r) => r).filter((r) => rotated(sig, r).join('|') === sig.join('|')),
+    edges: main.edges,
+    rotations: main.rotations,
+    shapes,
     zones,
     start: startCell.k,
     cells: map,
-    shape: trayShape(kept.filter((c) => c.ring === 0)),
+    shape: main.pts,
   };
   cache.set(kind, layout);
   return layout;
