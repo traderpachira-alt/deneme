@@ -88,7 +88,7 @@ export const LAYOUT_NAMES: Record<GridKind, string> = {
   square: 'Kare',
   tri: 'Üçgen',
   rhomb: 'Baklava',
-  snub: 'Kare + üçgen',
+  snub: 'Kilim',
 };
 
 /** The shape a tile with `edges` wedges takes in this layout. */

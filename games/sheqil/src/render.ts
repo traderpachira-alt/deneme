@@ -1,3 +1,4 @@
+import { GOLD, PAPER, palette } from './palette';
 import type { Cell, Game, Region, Special } from './game';
 import { shapeFor, type GridCell, type Layout, type Pt } from './grid';
 import type { Tile } from './tiles';
@@ -70,10 +71,8 @@ export interface Ghost {
   gold?: boolean;
 }
 
-const BG = '#0b0b0b';
-const SLOT_EMPTY = '#232323';
-const ACCENT = '#b9dc72';
-const GOLD = '#f2c14e';
+/** The game's typeface (see style.css), for text on the canvas. */
+const FONT = "Gabarito, 'Trebuchet MS', sans-serif";
 
 function easeOutCubic(t: number): number {
   return 1 - Math.pow(1 - t, 3);
@@ -399,7 +398,7 @@ export class Renderer {
   /** Floating text for chain bonuses, shown over the placed tile. */
   chainPopup(k: string, text: string, sub: string, delayMs: number): void {
     const p = this.cell(k);
-    this.popups.push({ x: p.x, y: p.y - 0.4, text, sub, color: ACCENT, t0: performance.now() + delayMs, big: true });
+    this.popups.push({ x: p.x, y: p.y - 0.4, text, sub, color: GOLD, t0: performance.now() + delayMs, big: true });
   }
 
   /** Show why a dropped tile did not fit: the cell outlined in red, clashing edges drawn thick. */
@@ -477,7 +476,7 @@ export class Renderer {
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     const W = this.canvas.width / this.dpr;
     const H = this.canvas.height / this.dpr;
-    ctx.fillStyle = BG;
+    ctx.fillStyle = palette().ground;
     ctx.fillRect(0, 0, W, H);
     // textures are anchored to the world origin, so a field of grass runs on seamlessly from tile to tile
     const o = this.toScreen(0, 0);
@@ -492,6 +491,8 @@ export class Renderer {
 
     this.drawZoneLines(game);
     for (const c of game.cells.values()) {
+      // rocks and ×2 cells of a ring that is still closed wait until the camera has room for them
+      if (!c.tile && !game.zones[c.zone]?.unlocked && !this.isFree(this.center(c.k), c.g.inr * this.size)) continue;
       if (c.rock) this.drawRock(c);
       else if (c.bonus && !c.tile) this.drawBonusCell(c);
       if (!c.tile) continue;
@@ -582,19 +583,16 @@ export class Renderer {
     const fs = Math.max(13, Math.min(22, this.size * 0.45));
     const text = `+${pv.points}`;
     ctx.globalAlpha = 1;
-    ctx.font = `800 ${fs}px system-ui, sans-serif`;
+    ctx.font = `800 ${fs}px ${FONT}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    const tw = ctx.measureText(text).width + fs;
+    const tw = ctx.measureText(text).width + fs * 0.8;
     const ty = y - this.size * 1.15 - pulse * 2;
-    ctx.fillStyle = 'rgba(20,20,20,0.92)';
+    ctx.fillStyle = PAPER;
     ctx.beginPath();
-    ctx.roundRect(x - tw / 2, ty - fs * 0.8, tw, fs * 1.6, fs * 0.8);
+    ctx.roundRect(x - tw / 2, ty - fs * 0.75, tw, fs * 1.5, 5);
     ctx.fill();
-    ctx.strokeStyle = ACCENT;
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
-    ctx.fillStyle = ACCENT;
+    ctx.fillStyle = palette().deep;
     ctx.fillText(text, x, ty + 1);
     ctx.restore();
   }
@@ -607,8 +605,8 @@ export class Renderer {
     const a = (t < 0.15 ? t / 0.15 : 1 - (t - 0.15) / 0.85) * (0.25 + 0.35 * this.glowFx.power);
     const r = Math.hypot(W, H) / 2;
     const grad = ctx.createRadialGradient(W / 2, H / 2, r * 0.55, W / 2, H / 2, r);
-    grad.addColorStop(0, 'rgba(185,220,114,0)');
-    grad.addColorStop(1, `rgba(185,220,114,${a})`);
+    grad.addColorStop(0, 'rgba(245,207,116,0)');
+    grad.addColorStop(1, `rgba(245,207,116,${a})`);
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, W, H);
   }
@@ -627,7 +625,7 @@ export class Renderer {
       if (!hit) continue;
       outline();
       ctx.lineWidth = 2.5;
-      ctx.strokeStyle = '#ffffff';
+      ctx.strokeStyle = PAPER;
       ctx.stroke();
     }
   }
@@ -708,15 +706,15 @@ export class Renderer {
     const { x, y } = this.center(c.k);
     ctx.save();
     roundedPolyPath(ctx, x, y, tileOf(c.g), this.size);
-    ctx.fillStyle = 'rgba(242,193,78,0.07)';
+    ctx.fillStyle = 'rgba(245,207,116,0.07)';
     ctx.fill();
     ctx.setLineDash([4, 4]);
     ctx.lineWidth = 1.5;
-    ctx.strokeStyle = 'rgba(242,193,78,0.55)';
+    ctx.strokeStyle = 'rgba(245,207,116,0.55)';
     ctx.stroke();
     ctx.setLineDash([]);
-    ctx.fillStyle = 'rgba(242,193,78,0.85)';
-    ctx.font = `700 ${Math.round(Math.max(10, c.g.inr * this.size * 0.55))}px system-ui, sans-serif`;
+    ctx.fillStyle = 'rgba(245,207,116,0.85)';
+    ctx.font = `700 ${Math.round(Math.max(10, c.g.inr * this.size * 0.55))}px ${FONT}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText('×2', x, y + 1);
@@ -732,13 +730,13 @@ export class Renderer {
     ctx.save();
     ctx.beginPath();
     ctx.arc(x, ty, r, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(20,20,20,0.8)';
+    ctx.fillStyle = palette().deep;
     ctx.fill();
     ctx.lineWidth = 1.5;
     ctx.strokeStyle = GOLD;
     ctx.stroke();
     ctx.fillStyle = GOLD;
-    ctx.font = `700 ${Math.round(r * 1.05)}px system-ui, sans-serif`;
+    ctx.font = `700 ${Math.round(r * 1.05)}px ${FONT}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText('×2', x, ty + 0.5);
@@ -749,7 +747,7 @@ export class Renderer {
   drawTile(k: string, tile: Tile, scored: boolean[] | null, alpha: number, scale: number): void {
     const g = this.cell(k);
     const { x, y } = this.center(k);
-    const fade = alpha < 1 ? { into: SLOT_EMPTY, amount: 1 - alpha } : undefined;
+    const fade = alpha < 1 ? { into: palette().raised, amount: 1 - alpha } : undefined;
     const decor = alpha < 1 ? null : this.decorFor(k, tile);
     paintTile(this.ctx, x, y, tileOf(g), this.size * scale, tile, scored, this.skin!, this.patternsOn ? this.patterns : null, this.dpr, fade, decor);
   }
@@ -875,9 +873,19 @@ export class Renderer {
     ctx.restore();
   }
 
+  /** Is a circle on the part of the canvas that no panel or text covers? */
+  private isFree(p: Pt, r: number): boolean {
+    const { left, top, right, bottom } = this.insets;
+    return p.x - r >= left - 8 && p.y - r >= top - 8 && p.x + r <= this.canvas.clientWidth - right + 8 && p.y + r <= this.canvas.clientHeight - bottom + 4;
+  }
+
   private drawZoneLines(game: Game): void {
     const ctx = this.ctx;
     ctx.save();
+    // only on the free part of the board: never behind the score and the missions
+    ctx.beginPath();
+    ctx.rect(Math.max(0, this.insets.left - 8), this.insets.top > 40 ? this.insets.top - 4 : 0, this.canvas.clientWidth, this.canvas.clientHeight);
+    ctx.clip();
     ctx.lineCap = 'round';
     for (const c of game.cells.values()) {
       const poly = c.g.poly;
@@ -896,7 +904,7 @@ export class Renderer {
           ctx.lineWidth = 1.5;
           ctx.setLineDash([]);
         } else if (outer.unlocked) {
-          ctx.strokeStyle = 'rgba(185,220,114,0.16)';
+          ctx.strokeStyle = 'rgba(255,255,255,0.05)';
           ctx.lineWidth = 1.5;
           ctx.setLineDash([]);
         } else {
@@ -926,20 +934,29 @@ export class Renderer {
       const bx = p.x;
       const by = p.y;
       const r = Math.min(14, Math.max(9, this.size * 0.3));
-      ctx.globalAlpha = 0.5;
+      if (!this.isFree(p, r)) continue;
+      ctx.globalAlpha = 0.7;
       ctx.beginPath();
       ctx.arc(bx, by, r, 0, Math.PI * 2);
-      ctx.fillStyle = z.unlocked ? '#26301a' : '#1c1c1c';
+      ctx.fillStyle = palette().raised;
       ctx.fill();
-      ctx.lineWidth = 1.5;
-      ctx.strokeStyle = z.unlocked ? 'rgba(185,220,114,0.7)' : '#333';
-      ctx.stroke();
-      ctx.fillStyle = z.unlocked ? ACCENT : '#8a8a8a';
-      ctx.font = `700 ${Math.round(r * 0.95)}px system-ui, sans-serif`;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      const label = z.unlocked ? `×${z.value === 0.5 ? '½' : z.value}` : '🔒';
-      ctx.fillText(label, bx, by + 1);
+      if (z.unlocked) {
+        ctx.fillStyle = GOLD;
+        ctx.font = `700 ${Math.round(r * 0.95)}px ${FONT}`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(`×${z.value === 0.5 ? '½' : z.value}`, bx, by + 1);
+      } else {
+        // a small padlock
+        ctx.fillStyle = ctx.strokeStyle = palette().muted;
+        ctx.beginPath();
+        ctx.roundRect(bx - r * 0.42, by - r * 0.08, r * 0.84, r * 0.6, r * 0.1);
+        ctx.fill();
+        ctx.lineWidth = Math.max(1.2, r * 0.16);
+        ctx.beginPath();
+        ctx.arc(bx, by - r * 0.16, r * 0.26, Math.PI, 0);
+        ctx.stroke();
+      }
     }
     ctx.globalAlpha = 1;
     ctx.restore();
@@ -1002,13 +1019,13 @@ export class Renderer {
       ctx.globalAlpha = a;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.font = `900 ${fs}px system-ui, sans-serif`;
+      ctx.font = `900 ${fs}px ${FONT}`;
       ctx.lineWidth = 5;
-      ctx.strokeStyle = BG;
+      ctx.strokeStyle = palette().ground;
       ctx.strokeText(p.text, px, py - rise);
-      ctx.fillStyle = p.big ? ACCENT : '#ffffff';
+      ctx.fillStyle = p.big ? GOLD : PAPER;
       ctx.fillText(p.text, px, py - rise);
-      ctx.font = `700 ${fs * 0.45}px system-ui, sans-serif`;
+      ctx.font = `700 ${fs * 0.45}px ${FONT}`;
       ctx.lineWidth = 3;
       ctx.strokeText(p.sub, px, py - rise + fs * 0.7);
       ctx.fillStyle = p.color;
@@ -1026,21 +1043,21 @@ export class Renderer {
       // just below the HUD panels, so banners never cover the missions
       const y = Math.max(H * 0.18, this.insets.top + 34) - (1 - Math.min(1, t / 0.15)) * 20;
       ctx.globalAlpha = a;
-      const fs = Math.max(15, Math.min(30, W / 24));
-      ctx.font = `700 ${fs}px system-ui, sans-serif`;
+      const fs = Math.max(17, Math.min(26, W / 24));
+      ctx.font = `700 ${fs}px ${FONT}`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       const tw = Math.min(ctx.measureText(b.text).width, W - 64);
-      const bh = fs * 2;
-      ctx.fillStyle = 'rgba(30,30,30,0.94)';
+      const bh = fs * 1.9;
+      // over the middle of the board, not of the canvas: the side panel covers part of it
+      const cx = this.insets.left + (W - this.insets.left - this.insets.right) / 2;
+      const room = W - this.insets.left - this.insets.right - 64;
+      ctx.fillStyle = PAPER;
       ctx.beginPath();
-      ctx.roundRect(W / 2 - tw / 2 - fs, y - bh / 2, tw + fs * 2, bh, bh / 2);
+      ctx.roundRect(cx - Math.min(tw, room) / 2 - fs * 0.8, y - bh / 2, Math.min(tw, room) + fs * 1.6, bh, 8);
       ctx.fill();
-      ctx.strokeStyle = 'rgba(185,220,114,0.6)';
-      ctx.lineWidth = 1.5;
-      ctx.stroke();
-      ctx.fillStyle = ACCENT;
-      ctx.fillText(b.text, W / 2, y + 1, W - 64);
+      ctx.fillStyle = palette().deep;
+      ctx.fillText(b.text, cx, y + 1, room);
     }
     ctx.globalAlpha = 1;
   }
@@ -1170,7 +1187,7 @@ function longestRun(tile: Tile): { w0: number; len: number } {
 }
 
 /** How much wedges whose region is still open are darkened. */
-const DIM = 0.26;
+const DIM = 0.4;
 
 /** Tile fills for the current theme: flat colours, or textures placed so that `unit` px = 1 world unit at (ox, oy). */
 interface Skin {
@@ -1368,8 +1385,10 @@ function paintTile(
   if (scored && scored.some((v) => !v)) {
     ctx.beginPath();
     for (let w = 0; w < n; w++) if (!scored[w]) wedge(w);
-    ctx.fillStyle = `rgba(0,0,0,${DIM})`;
+    ctx.globalAlpha = DIM;
+    ctx.fillStyle = palette().ground;
     ctx.fill();
+    ctx.globalAlpha = 1;
   }
   if (patterns) {
     for (let w = 0; w < n; w++) {
@@ -1455,7 +1474,9 @@ function iconCanvas(canvas: HTMLCanvasElement, layout: Layout, size?: number, ed
     canvas.style.width = `${size}px`;
     canvas.style.height = `${size}px`;
   }
-  const rect = size ? { width: size, height: size } : canvas.getBoundingClientRect();
+  // the layout size: getBoundingClientRect would shrink with a running pop-in animation and blur the tile
+  const css = getComputedStyle(canvas);
+  const rect = size ? { width: size, height: size } : { width: parseFloat(css.width) || 0, height: parseFloat(css.height) || 0 };
   canvas.width = Math.round(rect.width * dpr);
   canvas.height = Math.round(rect.height * dpr);
   const ctx = canvas.getContext('2d')!;
@@ -1475,34 +1496,6 @@ export function drawTileIcon(canvas: HTMLCanvasElement, tile: Tile | null, layou
   paintTile(ctx, x, y, shape, s, tile, null, skinFor(ctx, x, y, s, dpr, look), null, dpr);
 }
 
-/**
- * The start cell and the cells around it, filled with sample colours: shows a mixed layout (a square ringed by
- * triangles) in the shape picker.
- */
-export function drawClusterIcon(canvas: HTMLCanvasElement, layout: Layout, size: number): void {
-  const dpr = Math.min(window.devicePixelRatio || 1, 3);
-  canvas.style.width = `${size}px`;
-  canvas.style.height = `${size}px`;
-  canvas.width = Math.round(size * dpr);
-  canvas.height = Math.round(size * dpr);
-  const ctx = canvas.getContext('2d')!;
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  const start = layout.cells.get(layout.start)!;
-  const cells = [start, ...start.nb.flatMap((k) => (k && layout.cells.get(k) ? [layout.cells.get(k)!] : []))];
-  const xs = cells.flatMap((c) => c.poly.map((p) => p.x));
-  const ys = cells.flatMap((c) => c.poly.map((p) => p.y));
-  const w = Math.max(...xs) - Math.min(...xs);
-  const h = Math.max(...ys) - Math.min(...ys);
-  const s = (size * 0.94) / Math.max(w, h);
-  const ox = size / 2 - ((Math.max(...xs) + Math.min(...xs)) / 2) * s;
-  const oy = size / 2 - ((Math.max(...ys) + Math.min(...ys)) / 2) * s;
-  const skin = skinFor(ctx, ox, oy, s, dpr);
-  cells.forEach((c, i) => {
-    const tile = Array.from({ length: c.poly.length }, (_, e) => (i === 0 ? [0, 1, 2, 3][e % 4] : [2, 3, 1, 0][(i + (e > 0 ? 1 : 0)) % 4]));
-    paintTile(ctx, ox + c.x * s, oy + c.y * s, tileOf(c), s, tile, null, skin, null, dpr);
-  });
-}
-
 /** Tray icon for a special tile. */
 export function drawSpecialIcon(canvas: HTMLCanvasElement, sp: Special, layout: Layout): void {
   const { ctx, dpr, s, shape, inr, x, y } = iconCanvas(canvas, layout, undefined, sp.tile?.length);
@@ -1510,19 +1503,11 @@ export function drawSpecialIcon(canvas: HTMLCanvasElement, sp: Special, layout: 
   const sym = s * inr;
   if (sp.kind === 'joker') {
     paintTile(ctx, x, y, shape, s, [0, 1, 2, 3, 0, 2].slice(0, shape.length), null, skinFor(ctx, x, y, s, dpr), null, dpr);
-    // a white star: "fits anything"
+    // a blank centre: it takes the colours it needs (stars are for levels)
     ctx.beginPath();
-    for (let i = 0; i < 10; i++) {
-      const a = -Math.PI / 2 + (i * Math.PI) / 5;
-      const rr = i % 2 ? sym * 0.25 : sym * 0.6;
-      ctx.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr);
-    }
-    ctx.closePath();
-    ctx.fillStyle = '#ffffff';
+    ctx.arc(x, y, sym * 0.45, 0, Math.PI * 2);
+    ctx.fillStyle = PAPER;
     ctx.fill();
-    ctx.lineWidth = 2;
-    ctx.strokeStyle = '#0b0b0b';
-    ctx.stroke();
   } else if (sp.tile) {
     paintTile(ctx, x, y, shape, s, sp.tile, null, skinFor(ctx, x, y, s, dpr), null, dpr);
     roundedPolyPath(ctx, x, y, shape, s * 0.9);

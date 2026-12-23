@@ -1,4 +1,4 @@
-# Sheqil: tasarım dokümanı (v0.13)
+# Sheqil: tasarım dokümanı (v0.14)
 
 Tessel'in karo eşleştirme fikrinden esinlenen ama kodu sıfırdan yazılmış bir bulmaca oyunu.
 Tessel'den kod, görsel ya da isim alınmadı.
@@ -22,12 +22,12 @@ Beş düzen var; v0.13'ten beri hangisiyle oynanacağını bölüm belirliyor (b
 | Kare | 4 | 9 | 16 | 24 | 49 | 48 hamle |
 | Üçgen | 3 | 24 | 30 | 42 | 96 | 95 hamle |
 | Baklava (v0.6) | 4 | 15 | 33 | 51 | 99 | 98 hamle |
-| Kare + üçgen (v0.11) | 4 ve 3 | 13 | 24 | 36 | 73 | 72 hamle |
+| Kilim (v0.11) | 4 ve 3 | 13 | 24 | 36 | 73 | 72 hamle |
 
 - **Kare:** Komşu sayısı az olduğu için karolar daha kolay sığıyor ama bölgeler küçük kalıyor. Kısa ve hızlı bir oyun.
 - **Üçgen:** 3 dilimli küçük karolar, çok sayıda hamle. Bölgeler sık kapanıyor, zincir ve görevler daha çok devreye giriyor. Merkez, orijin etrafındaki 6 üçgenden oluşan bir altıgen.
 - **Baklava:** Her altıgen üç eşkenar dörtgene (60°/120°) bölünmüş. Karo sadece 180° dönebiliyor.
-- **Kare + üçgen (v0.11):** Karışık şekilli ilk düzen (kesik kare döşemesi). Kareler ±15° dönük, aralarını eşkenar üçgenler dolduruyor; her köşede 2 kare ve 3 üçgen buluşuyor.
+- **Kilim (v0.11, eski adı "Kare + üçgen"):** Karışık şekilli ilk düzen (kesik kare döşemesi). Kareler ±15° dönük, aralarını eşkenar üçgenler dolduruyor; her köşede 2 kare ve 3 üçgen buluşuyor.
   - Tepsiye gelen karonun şekli, şeklin etrafındaki boş hücrelerden rastgele birine göre seçiliyor. Böylece hem kare hem üçgen karo geliyor ve gelen karonun koyacak bir yeri oluyor.
   - Kare karo üçgen boşluğa, üçgen karo kare boşluğa konmuyor; denenirse "Bu üçgen: üçgen bir boşluğa koy" gibi bir açıklama çıkıyor.
   - Karışık şekiller arasından (altıgen + üçgen, Penrose vb.) sadece bu set alındı.
@@ -107,6 +107,19 @@ Görev ödülü olarak geliyor ve normal karo gibi sürükleniyor.
 - Bir halka açılınca üstte bir bildirim şeridi beliriyor.
 - Renk körleri için arazilere desen eklenebiliyor (dalga, ağaç, çizgi, nokta). Varsayılan olarak kapalı, menüden açılıyor.
 
+## Arayüz: karo atölyesi (v0.14)
+Arayüzün bütün parçaları oyunun kendi malzemesinden türüyor: karolar, dört arazi rengi ve karo geometrisi.
+
+- **Zemin:** Her şeklin kendi koyu tonu var (`src/palette.ts`): üçgen lacivert, kare mürdüm, altıgen koyu yeşil, baklava koyu kızıl, kilim zeytin. Tahtanın arkası düz; boş hücreler çizilmiyor.
+- **Renk rolleri:** Parlak renkler yalnızca karolarda. Yazı ve ana düğme "kâğıt" (#f7f1e6), ilerleme ve yıldız altın (#f5cf74).
+- **Yazı tipi:** Gabarito (SIL OFL), `public/fonts/`; tahtadaki yazılar da bununla.
+- **Harita (ana ekran):** 15 bölüm, kenarları birbirine oturan tek bir mozaik (`src/mosaic.ts`). Her yıldız bölümün karosundan bir parça boyar. Bölüme dokununca seçilir, ikinci dokunuşta ya da "Oyna" ile başlar. Oyun sürerken menüden açılırsa "Devam et" ile tahtaya dönülür.
+- **Hedef çubuğu (`src/goal.ts`):** Üç parça, her birinin sonunda bir yıldız. İlk parça (hedefe kadar) hep en geniş; parçalar puanla orantılı değil, üç yıldız da okunsun diye.
+- **Görevler:** Simge, görevin ödülü (ortası boş karo joker, sarı karo altın). Telefonda iki kısa satır; dokununca tam metin çıkar.
+- **Bölüm sonu:** Skor sayarak yükselir, çubuk dolar, geçilen her yıldız karonun bir parçasını boyar. "Hareketi azalt" açıksa doğrudan sonuç görünür.
+- **Köşeler:** 3 px (çubuk), 9 px (düğme), 16 px (panel).
+- **Kısa ekran (tarayıcı çubukları açıkken):** Karolar ve Değiştir tek satıra iner, tahtaya yer kalır.
+
 ## Kontroller
 - **Başlangıç:** Oyun, merkezde rastgele bir karoyla başlıyor. Yeni karolar dolu bir karoya komşu olmak zorunda.
 - **Sürükle-bırak:** Alttaki karoyu tutup tahtaya sürükle. Tuttuğun sürece karonun sığdığı her yer soluk bir hayalet olarak görünüyor. **v0.12:** Bu öneriler menüdeki "Uygun yerleri göster" anahtarıyla kapatılabiliyor (`sheqil.hints`). Kapalıyken sadece karonun bırakılınca oturacağı yer görünüyor; karo yine yakındaki uygun yere yapışıyor ve kendiliğinden dönüyor. Her hayalet, mevcut yönüne en yakın uyan yönde çiziliyor. Bir hayalete yaklaşınca karo oraya yapışıyor (o hayalet koyulaşıyor), bırakınca o yönde yerleşiyor. Boş yere bırakılan karo yerine dönüyor.
@@ -123,16 +136,16 @@ Görev ödülü olarak geliyor ve normal karo gibi sürükleniyor.
   - **Süsler:** Yerleşen karoların yaklaşık yarısında, karonun en uzun renk dilimine oturan bir süs var: Orman'da çalılar (rüzgârda sallanıyor), Su'da köpüklü kayalar ve arada bir lastik ördek, Toprak'ta kayalar, Tarla'da sarı çalı ya da küçük taş. Süs, hücreden seçildiği için karo yerinde kaldıkça değişmiyor; açık bölgelerde karo gibi o da koyulaşıyor.
   - **Bulutlar:** Tahtanın üstünden yavaşça bulutlar geçiyor. Sadece gölgeleri çiziliyor ve sadece karoların üstüne düşüyor, böylece hiçbir karoyu kapatmıyor. Karo sürüklenirken neredeyse kayboluyorlar.
   - Dokular `public/themes/ada/` içinde 64×64 piksellik dört küçük parça. `scripts/textures/make_textures.py` paketin çimen karosundan kırpıp renklendirerek üretiyor. Süs ve bulut kareleri tek bir atlasta (`decor.png`); `scripts/textures/make_decor.py` üretiyor ve kare bilgilerini `src/decor-atlas.ts` dosyasına yazıyor. Paketin kendisi depoda yok.
-- **Menü (v0.9):** Hem masaüstünde hem telefonda sağ üstte (masaüstünde solda) tek menü düğmesi var. Menüde oyun özeti (skor, rekor, karo sayısı), görünüm seçimi, ses ve renk körü desenleri anahtarları ile Nasıl oynanır, Yeni oyun ve Oyunu bitir satırları var. Telefonda alttan açılan bir sayfa, masaüstünde ortada bir kart. Klavyede M tuşu açıyor.
+- **Menü (v0.9):** Hem masaüstünde hem telefonda sağ üstte (masaüstünde solda) tek menü düğmesi var. **v0.14:** Üstte Harita, Yeniden başla ve Bölümü bitir düğmeleri (yalnızca oyun sürerken), altta görünüm, anahtarlar ve Nasıl oynanır. Telefonda alttan açılan bir sayfa, masaüstünde ortada bir kart. Klavyede M tuşu açıyor.
 - **Tohum:** Adres çubuğundaki `?seed=` değeri aynı karo sırasını veriyor. Günlük meydan okuma da bunu kullanıyor.
 
 ## Bölümler (v0.13)
 Oyun artık tek bir yapı: **15 bölümlük bir yol.** Günlük meydan okuma, sefer (güçlendirmeli seviyeler) ve serbest şekil seçimi kaldırıldı. Amaç sadelik ve net bir rekabet hissi: her bölümün bir hedefi ve yıldızları var.
-- **Şekil sırası (kolaydan zora):** Üçgen → Kare → Altıgen → Baklava → Kare + üçgen. Her şekilde 3 bölüm, toplam 15.
+- **Şekil sırası (kolaydan zora):** Üçgen → Kare → Altıgen → Baklava → Kilim. Her şekilde 3 bölüm, toplam 15.
   - Üçgen en kolay: 3 kenarlı karolar, hamlelerin çoğu bölge kapatıyor.
   - Altıgen: 6 dilimli karolar, bölgeleri kapatmak daha çok planlama istiyor.
   - Baklava: karo sadece 180° dönüyor.
-  - Kare + üçgen: iki şekil ve şekle göre boşluk; en karmaşığı.
+  - Kilim: iki şekil ve şekle göre boşluk; en karmaşığı.
 - **Bir şeklin 3 bölümü:**
   1. Küçük tahta: sadece iç iki halka (altıgende 37 hücre).
   2. Tam tahta.
@@ -160,9 +173,9 @@ Oyun artık tek bir yapı: **15 bölümlük bir yol.** Günlük meydan okuma, se
 | 10 | Baklava | Küçük | 215 | 245 | 320 |
 | 11 | Baklava | Tam | 640 | 680 | 780 |
 | 12 | Baklava | Kayalar, ×2 | 645 | 690 | 740 |
-| 13 | Kare + üçgen | Küçük | 145 | 175 | 190 |
-| 14 | Kare + üçgen | Tam | 390 | 420 | 465 |
-| 15 | Kare + üçgen | Kayalar, ×2 | 415 | 450 | 540 |
+| 13 | Kilim | Küçük | 145 | 175 | 190 |
+| 14 | Kilim | Tam | 390 | 420 | 465 |
+| 15 | Kilim | Kayalar, ×2 | 415 | 450 | 540 |
 
 - Eşikler ve bölüm tanımları `src/levels.ts` dosyasında.
 - Eski kayıtlar (düzen rekorları, günlük, sefer) ilk açılışta siliniyor.
@@ -200,6 +213,7 @@ Ada temasında kapanan bölgeler küçük birer manzaraya dönüşüyor: Orman b
 11. **v0.11:** halka çarpanları kalktı; kare + üçgen düzeni; kayalar, ×2 hücreler ve tahta şekilleri; günlük meydan okuma; sefer (seviyeler, hedefler, güçlendirmeler); Ada temasında manzaralar; Kenney seslerine geçiş.
 12. **v0.12:** hamle önizlemesi, yerleştirme ve zincir efektleri, sayan skor, tepsi animasyonu, titreşim; uygun yer önerileri açılıp kapatılabiliyor.
 13. **v0.13 (bu sürüm):** günlük, sefer ve serbest şekil seçimi kaldırıldı; yerine 5 şekil × 3 bölümlük, hedefli ve yıldızlı tek bir yol geldi.
+14. **v0.14:** yeni arayüz (karo atölyesi): mozaik harita, hedef çubuğu, boyanan karolu bölüm sonu, şekle göre zemin rengi, Gabarito yazı tipi; Kare + üçgen'in adı Kilim oldu.
 
 ## Ayarlanabilir değerler
 - `src/game.ts` dosyasının başında: `CONTINUE_VALUE`, `UNLOCK_THRESHOLD`, `BIG_AREA`, `DISCARD_COST`, `HELPER_CHANCE`, `MULTI_BONUS`, `STREAK_BONUS`, `STREAK_BONUS_MAX`, `QUEST_FALLBACK_POINTS`.

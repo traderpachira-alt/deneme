@@ -1,6 +1,6 @@
 # Sheqil
 
-Karo eşleştirme bulmacası: 15 bölüm, beş karo şekli (üçgen, kare, altıgen, baklava, kare + üçgen), her bölümde bir hedef puan ve üç yıldız. Kurallar ve tasarım için: [TASARIM.md](TASARIM.md).
+Karo eşleştirme bulmacası: 15 bölüm, beş karo şekli (üçgen, kare, altıgen, baklava, kilim), her bölümde bir hedef puan ve üç yıldız. Kurallar ve tasarım için: [TASARIM.md](TASARIM.md).
 
 ```bash
 npm install
@@ -17,6 +17,9 @@ npx tsx scripts/sim-levels.ts 100   # her bölümün skor dağılımı ve yıld�
 ```bash
 cd scripts/icon && python3 make_icon.py . && node render_icons.cjs
 ```
+
+## Yazı tipi
+Gabarito, The Gabarito Project Authors, [SIL Open Font License 1.1](public/fonts/OFL.txt). Oyunla birlikte sunuluyor (`public/fonts/`), dışarıdan yüklenmiyor.
 
 ## Ada teması görselleri
 "Ada" temasının zemin dokuları, süsleri (çalılar, kayalar, sudaki kayalar, ördek, ağaçlar, koyun, altın) ve bulutları Pixel Frog'un [Tiny Swords](https://pixelfrog-assets.itch.io/tiny-swords) ücretsiz paketinden alındı. Teşekkürler!

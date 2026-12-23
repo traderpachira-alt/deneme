@@ -1,9 +1,12 @@
 import { sfx } from './audio';
 import { BIG_MULTIPLIER, CONTINUE_VALUE, DISCARD_COST, Game, MULTI_BONUS, STREAK_BONUS, UNLOCK_THRESHOLD, type GameOptions, type PlaceResult } from './game';
 import { isOpen, LEVELS, loadProgress, nextLevel, passed, saveProgress, SHAPE_ORDER, starsFor, STEP_NAMES, totalBest, totalStars, type LevelDef } from './levels';
-import { SPECIAL_INFO } from './quests';
+import { levelTileSvg, mosaicSvg } from './mosaic';
+import { usePalette } from './palette';
+import { SPECIAL_INFO, type Quest } from './quests';
+import { setGoal, starIcon } from './goal';
 import { getLayout, LAYOUT_NAMES, type GridKind } from './grid';
-import { drawClusterIcon, drawSpecialIcon, drawTileIcon, iconUnit, Renderer, type Ghost } from './render';
+import { drawSpecialIcon, drawTileIcon, iconUnit, Renderer, type Ghost } from './render';
 import { randomSeed } from './rng';
 import { COLORS, rotateTile, type Tile } from './tiles';
 import { setTheme, theme, THEMES, onThemeChange, type ThemeId } from './theme';
@@ -12,8 +15,10 @@ const $ = <T extends HTMLElement>(sel: string) => document.querySelector(sel) as
 
 const canvas = $<HTMLCanvasElement>('#board');
 const scoreEl = $('#score');
-const bestEl = $('#best');
-const bestLabelEl = $('#best-label');
+const whereEl = $('#where');
+const goalEl = $('#goal');
+const mapEl = $('#map');
+const endEl = $('#end');
 const statusEl = $('#status');
 const discardCostEl = $('#discard-cost');
 const slotEls = [...document.querySelectorAll<HTMLButtonElement>('.slot')];
@@ -68,7 +73,10 @@ let slotFits = [true, true, true];
 let shownScore = 0;
 /** Show every spot the held tile fits (ghosts). Off: only the spot it would drop on. */
 let hintsOn = localStorage.getItem('sheqil.hints') !== '0';
-let busy = false; // a modal is open
+/** A card or a full screen covers the board. */
+const busy = () => !modal.hidden || !mapEl.hidden || !endEl.hidden;
+/** A level is being played (false behind the map at launch, and once a level is over). */
+let playing = false;
 
 const fmt = (v: number) => (v === CONTINUE_VALUE ? '½' : String(v));
 
@@ -83,11 +91,16 @@ function startLevel(l: LevelDef, seed = randomSeed()): void {
   announced = 0;
   localStorage.setItem('sheqil.level', String(l.n));
   startGame(seed, l.kind, l.opts);
-  renderer.banner(`Bölüm ${l.n} · ${LAYOUT_NAMES[l.kind]} · hedef ${l.stars[0]}`);
+  playing = true;
+  mapEl.hidden = endEl.hidden = true;
+  updateInsets();
+  renderer.resetCamera(game);
+  renderer.banner(`Hedef ${l.stars[0]} puan`);
 }
 
 function startGame(seed: string, grid: GridKind, opts: GameOptions = {}): void {
   kind = grid;
+  usePalette(kind);
   game = new Game(seed, kind, opts);
   selected = 0;
   rotations = [0, 0, 0];
@@ -139,15 +152,35 @@ function refreshQuests(): void {
   shownQuestIds = ids;
   questsEl.innerHTML = game.quests
     .map((q) => {
-      const pct = Math.round((q.progress / q.target) * 100);
-      const count = q.target > 1 ? `<em>${q.progress}/${q.target}</em>` : '';
-      return `<div class="quest${fresh.has(q.id) ? ' fresh' : ''}">
-        <div class="q-text">${q.text}${count}</div>
-        <div class="q-bar"><i style="width:${pct}%"></i></div>
-        <div class="q-reward">Ödül: ${SPECIAL_INFO[q.reward].name}</div>
-      </div>`;
+      const [a, b] = questShort(q);
+      const pips = q.target > 1 ? `<span class="q-pips">${Array.from({ length: q.target }, (_, i) => `<i class="${i < q.progress ? 'on' : ''}"></i>`).join('')}</span>` : '';
+      return `<button type="button" class="quest${fresh.has(q.id) ? ' fresh' : ''}" title="Ödül: ${SPECIAL_INFO[q.reward].name}">
+        <canvas></canvas><span class="q-long">${q.text}</span><span class="q-short"><b>${a}</b><span>${b}</span></span>${pips}</button>`;
     })
     .join('');
+  questsEl.querySelectorAll<HTMLButtonElement>('.quest').forEach((b, i) => {
+    const q = game.quests[i];
+    // the icon is the reward: a joker or a gold tile
+    drawSpecialIcon(b.querySelector('canvas')!, { kind: q.reward, tile: q.reward === 'gold' ? Array<number>(game.n).fill(2) : null }, game.layout);
+    b.addEventListener('click', () => renderer.banner(`${q.text}: ${SPECIAL_INFO[q.reward].name}`));
+  });
+}
+
+/** A mission in two short lines, for phones. */
+function questShort(q: Quest): [string, string] {
+  const c = `<i class="dot" style="background:${theme().colors[q.color].base}"></i>${COLORS[q.color].name}`;
+  switch (q.kind) {
+    case 'colorSize':
+      return [`${q.n}+ karo`, c];
+    case 'multi':
+      return [`${q.n} bölge`, 'birden'];
+    case 'streak':
+      return [`${q.n} hamle`, 'art arda'];
+    case 'bigPoints':
+      return [`${q.n}+ puan`, 'tek bölge'];
+    case 'colorCount':
+      return [`${q.n} bölge`, c];
+  }
 }
 
 /** Tiles the tray showed last time, to spot newly dealt ones. */
@@ -197,30 +230,26 @@ function refreshHud(): void {
   countScore(game.score);
   streakEl.hidden = game.streak < 2;
   streakEl.textContent = `Seri ${game.streak}`;
-  // the next goal: the target, then the second and third star, then the record
-  const s = game.score;
-  const [t1, t2, t3] = level.stars;
-  const [label, value] = s < t1 ? ['Hedef', t1] : s < t2 ? ['★★ için', t2] : s < t3 ? ['★★★ için', t3] : ['Rekor', Math.max(best(), s)];
-  bestLabelEl.textContent = label;
-  bestEl.textContent = String(value);
-  scoreEl.parentElement!.classList.toggle('reached', s >= t1);
+  whereEl.textContent = `Bölüm ${level.n}`;
+  setGoal(goalEl, game.score, level.stars);
 
   const stuck = !game.finished && !game.isBoardFull() && !slotFits.some(Boolean);
   const cost = stuck ? 0 : DISCARD_COST;
   discardCostEl.textContent = cost ? `−${cost}` : 'ücretsiz';
   statusEl.classList.toggle('warn', stuck);
-  const prefix = `Bölüm ${level.n}/${LEVELS.length} · `;
+  $('#btn-discard').classList.toggle('free', stuck);
   if (game.finished) statusEl.textContent = 'Bölüm bitti.';
   else if (game.isBoardFull()) statusEl.textContent = 'Tahta doldu!';
-  else if (stuck) statusEl.textContent = 'Hiçbir karo sığmıyor: "Değiştir" şimdi ücretsiz ve sığan bir karo getirir.';
+  else if (stuck) statusEl.textContent = 'Hiçbir karo sığmıyor. Değiştir şimdi ücretsiz.';
   else {
     const locked = game.nextLockedZone();
     if (locked) {
       const inner = game.zones[locked.idx - 1];
       const need = game.unlockNeed(inner);
-      statusEl.textContent = `${prefix}${locked.name} için ${inner.name.toLowerCase()} bölgesine ${need} karo daha`;
-    } else statusEl.textContent = prefix ? prefix.slice(0, -3) : 'Bütün halkalar açık: tahtayı doldur!';
+      statusEl.textContent = `${locked.name} ${need} karo sonra açılır`;
+    } else statusEl.textContent = '';
   }
+  updateInsets();
 }
 
 /** Every spot where the dragged tile fits; normal tiles are turned to the fitting rotation closest to the current one. */
@@ -351,18 +380,23 @@ function afterMove(res: PlaceResult, k: string): void {
   // the target and each star are announced once, as the score passes them
   const reached = starsFor(level, game.score);
   if (reached > announced) {
-    const text = announced === 0 ? (reached > 1 ? `Hedef tamam! ${'★'.repeat(reached)}` : 'Hedef tamam!') : `${'★'.repeat(reached)} yıldız!`;
+    const text = reached === 3 ? 'Üç yıldız tamam!' : reached === 2 ? 'İkinci yıldız!' : 'Hedef tamam!';
     announced = reached;
     setTimeout(() => {
       renderer.banner(text);
       sfx.fanfare();
     }, delay + 300);
   }
-  if (game.outOfPlay) setTimeout(levelEnd, 1300);
+  if (game.outOfPlay) {
+    const g = game;
+    setTimeout(() => {
+      if (g === game) levelEnd(); // unless another level was started meanwhile
+    }, 1300);
+  }
 }
 
 function discard(): void {
-  if (busy || game.finished) return;
+  if (busy() || game.finished) return;
   const cost = game.discard(selected);
   if (cost === null) return;
   rotations[selected] = 0;
@@ -391,7 +425,6 @@ let modalDismissible = false;
 const modalCard = modal.querySelector('.card') as HTMLElement;
 
 function showModal(html: string, buttons: ModalButton[], opts: ModalOptions = {}): void {
-  busy = true;
   cancelDrag();
   modalDismissible = !!opts.dismissible;
   modalCard.className = `card${opts.cls ? ` ${opts.cls}` : ''}`;
@@ -415,13 +448,12 @@ function showModal(html: string, buttons: ModalButton[], opts: ModalOptions = {}
 
 function closeModal(): void {
   modal.hidden = true;
-  busy = false;
 }
 modal.addEventListener('pointerdown', (e) => {
   if (e.target === modal && modalDismissible) closeModal();
 });
 
-function showHelp(then?: () => void): void {
+function showHelp(): void {
   localStorage.setItem('sheqil.seenHelp', '1');
   const t = theme();
   const swatches = COLORS.map(({ name }, i) => {
@@ -451,16 +483,16 @@ function showHelp(then?: () => void): void {
      <ul>
        <li><b>Kaya:</b> üstüne karo konmaz ama ona bakan dilimler kapanmış sayılır, bölgeleri kapatmana yardım eder.</li>
        <li><b>×2 hücre:</b> oraya koyduğun karonun dilimleri 2 kat puan verir.</li>
-       <li><b>Kare + üçgen</b> tahtada kareler kare, üçgenler üçgen boşluklara oturur.</li>
+       <li><b>Kilim</b> tahtasında kareler kare, üçgenler üçgen boşluklara oturur.</li>
      </ul>
      <h3>Bölümler</h3>
      <ul>
        <li>Oyun ${LEVELS.length} bölüm: ${SHAPE_ORDER.map((k) => LAYOUT_NAMES[k].toLowerCase()).join(', ')} karolarla, her şekilde 3 bölüm (küçük tahta, tam tahta, kayalar ve ×2 hücreler).</li>
-       <li>Tahta dolunca bölüm biter. <b>Hedef</b> puana ulaşırsan sonraki bölüm açılır. Daha yüksek puanlar ★★ ve ★★★ getirir.</li>
-       <li>Bölümleri istediğin kadar yeniden oynayıp rekorunu ve yıldızlarını artırabilirsin.</li>
+       <li>Tahta dolunca bölüm biter. <b>Hedef</b> puana ulaşırsan sonraki bölüm açılır. Daha yüksek puanlar ikinci ve üçüncü yıldızı getirir.</li>
+       <li>Her yıldız, haritadaki karonun bir parçasını boyar. Bölümleri yeniden oynayıp bütün mozaiği tamamlayabilirsin.</li>
      </ul>
      <h3>Görevler</h3>
-     <p>Üstte hep 3 görev var. Biten görev özel bir karo verir:</p>
+     <p>Hep 3 görev var; yanındaki simge ödülüdür. Biten görev özel bir karo verir:</p>
      <ul>${specials}</ul>
      <h3>Renkler</h3>
      <div class="swatches">${swatches}</div>
@@ -470,48 +502,102 @@ function showHelp(then?: () => void): void {
          ? 'Karoya dokunursan döner. Bıraktığında karo, sığdığı yöne kendiliğinden döner.'
          : 'Karoya tıklayınca ya da R tuşu / fare tekerleğiyle döner. Bıraktığında karo sığdığı yöne kendiliğinden döner.'
      } Baklava sadece ters dönebilir (180°).</p>`,
-    [{ label: 'Oyna', primary: true, action: () => then?.() }],
-    { dismissible: !then },
+    [{ label: 'Anladım', primary: true, action: () => {} }],
+    { dismissible: true },
   );
 }
 
-const starRow = (n: number) => `<div class="stars">${[0, 1, 2].map((i) => `<i class="${i < n ? 'on' : ''}">★</i>`).join('')}</div>`;
+const REDUCED = matchMedia('(prefers-reduced-motion: reduce)');
+let endAnim = 0;
 
-/** The level is over (board full, or ended from the menu): stars, record, and the way on. */
+/** The level is over (board full, or ended from the menu): its tile gets painted, then the way on. */
 function levelEnd(): void {
   if (game.finished) return;
   game.finish();
+  playing = false;
+  closeModal();
   refresh();
   const l = level;
+  const score = game.score;
   const prev = best();
-  const record = game.score > prev;
+  const record = score > prev;
   const wasPassed = passed(progress, l);
   if (record) {
-    progress.best[l.n] = game.score;
+    progress.best[l.n] = score;
     saveProgress(progress);
   }
-  const stars = starsFor(l, game.score);
+  const stars = starsFor(l, score);
   const ok = stars > 0;
   const next = LEVELS[l.n];
+  const canNext = !!next && isOpen(progress, next);
   const newShape = ok && !wasPassed && next && next.kind !== l.kind;
   const allDone = ok && !next;
-  if (ok) sfx.fanfare();
-  else sfx.fail();
-  const title = allDone ? 'Bütün bölümler tamam!' : ok ? (record && prev ? 'Yeni rekor!' : 'Bölüm geçildi!') : 'Hedefe ulaşamadın';
-  showModal(
-    `<h2>${title}</h2>
-     ${starRow(stars)}
-     <div class="big">${game.score}<small> / ${l.stars[0]}</small></div>
-     <p>Bölüm ${l.n} · ${LAYOUT_NAMES[l.kind]} · ${STEP_NAMES[l.step - 1]}. ${game.regionsClosed} bölge kapattın, en büyüğü ${game.bestRegion} puan.</p>
-     <p class="muted">★ ${l.stars[0]} · ★★ ${l.stars[1]} · ★★★ ${l.stars[2]}${prev && !record ? ` · en iyin ${prev}` : ''}</p>
-     ${newShape ? `<p class="unlock">Yeni şekil açıldı: <b>${LAYOUT_NAMES[next.kind]}</b></p>` : ''}
-     ${allDone ? `<p>Toplam <b>${totalStars(progress)}/${LEVELS.length * 3}</b> yıldız, ${totalBest(progress)} puan. Yıldızları tamamlamak için bölümleri yeniden oynayabilirsin.</p>` : ''}`,
-    [
-      { label: 'Bölümler', action: () => showLevels(false) },
-      { label: 'Tekrar oyna', primary: !ok || !next, action: () => startLevel(l) },
-      ...(ok && next ? [{ label: 'Sonraki bölüm', primary: true, action: () => startLevel(next) }] : []),
-    ],
-  );
+
+  const title = allDone && !wasPassed ? 'Bütün bölümler tamam' : !ok ? 'Hedefe ulaşamadın' : stars === 3 ? 'Karo tamamlandı' : `Bölüm ${l.n} geçildi`;
+  const lines: string[] = [];
+  if (newShape) lines.push(`Yeni şekil açıldı: <b>${LAYOUT_NAMES[next.kind]}</b>`);
+  else if (record && prev) lines.push(`<b>Yeni rekor</b>, eskisinden ${score - prev} fazla`);
+  if (!ok) lines.push(`Hedefe ${l.stars[0] - score} puan kaldı.`);
+  else if (stars < 3) lines.push(`Karonun tamamlanmasına ${l.stars[2] - score} puan kaldı.`);
+  if (prev && !record) lines.push(`Rekorun ${prev} puan.`);
+  if (allDone) lines.push(`Toplam ${totalStars(progress)}/${LEVELS.length * 3} yıldız, ${totalBest(progress)} puan.`);
+
+  const toNext = canNext ? `<button type="button" class="big-btn${ok ? '' : ' quiet'}" id="e-next">Sonraki bölüm</button>` : '';
+  const again = (cls: string) => `<button type="button" class="big-btn${cls}" id="e-again">${ICON.new}<span>Tekrar oyna</span></button>`;
+  const toMap = `<button type="button" class="big-btn quiet" id="e-map">${ICON.levels}<span>Harita</span></button>`;
+  const first = ok && canNext;
+  endEl.innerHTML = `
+    <h1>${title}</h1>
+    <div class="art">${levelTileSvg(l.n, 0)}</div>
+    <div class="panel">
+      <div class="end-score">0</div>
+      <div class="goal live"></div>
+      <p class="end-lines">${lines.join('<br>')}</p>
+      <p class="end-facts"><span><b>${game.regionsClosed}</b> bölge kapattın</span><span>En büyüğü <b>${game.bestRegion}</b> puan</span></p>
+      <div class="actions">${first ? toNext : again('')}<div class="pair">${first ? again(' quiet') : toNext}${toMap}</div></div>
+    </div>`;
+  endEl.hidden = false;
+  const on = (id: string, f: () => void) => endEl.querySelector(`#${id}`)?.addEventListener('click', () => { cancelAnimationFrame(endAnim); f(); });
+  on('e-next', () => startLevel(next));
+  on('e-again', () => startLevel(l));
+  on('e-map', () => showMap(first ? next.n : l.n));
+  (endEl.querySelector('.actions .big-btn') as HTMLElement).focus({ preventScroll: true });
+
+  // The score counts up, the bar fills with it, and each star it passes paints its part of the tile.
+  const num = endEl.querySelector('.end-score')!;
+  const bar = endEl.querySelector('.goal') as HTMLElement;
+  let shown = 0;
+  const show = (v: number) => {
+    num.textContent = String(v);
+    setGoal(bar, v, l.stars);
+    const st = starsFor(l, v);
+    while (shown < st) {
+      shown++;
+      endEl.querySelectorAll(`.slice[data-star="${shown}"]`).forEach((x) => x.classList.remove('wait'));
+      sfx.region(shown, 3 + shown, shown - 1);
+      buzz(12);
+    }
+  };
+  const done = () => {
+    if (ok) sfx.fanfare();
+    else sfx.fail();
+  };
+  if (REDUCED.matches || score <= 0) {
+    show(score);
+    done();
+    return;
+  }
+  show(0);
+  const t0 = performance.now() + 350;
+  const dur = 1100 + stars * 350;
+  const step = (now: number) => {
+    const t = Math.max(0, Math.min(1, (now - t0) / dur));
+    show(Math.round(score * (1 - Math.pow(1 - t, 2))));
+    if (t < 1) endAnim = requestAnimationFrame(step);
+    else done();
+  };
+  cancelAnimationFrame(endAnim);
+  endAnim = requestAnimationFrame(step);
 }
 
 // ---- input ------------------------------------------------------------------
@@ -614,7 +700,7 @@ function cancelDrag(): void {
 }
 
 function beginPress(e: PointerEvent, el: HTMLElement, src: Source): void {
-  if (busy || game.finished || drag || e.button > 0) return;
+  if (busy() || game.finished || drag || e.button > 0) return;
   e.preventDefault();
   el.setPointerCapture(e.pointerId);
   drag = { src, pointerId: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, touch: e.pointerType !== 'mouse', started: false, ghosts: [], target: null, fromUnit: 0, cx: e.clientX, cy: e.clientY };
@@ -644,7 +730,7 @@ document.addEventListener('gesturestart', (e) => e.preventDefault());
 window.addEventListener(
   'wheel',
   (e) => {
-    if (busy || (!drag?.started && e.target !== canvas)) return;
+    if (busy() || (!drag?.started && e.target !== canvas)) return;
     e.preventDefault();
     rotate(e.deltaY > 0 ? 1 : -1);
   },
@@ -652,61 +738,99 @@ window.addEventListener(
 );
 
 $('#btn-discard').addEventListener('click', discard);
-$('#btn-help').addEventListener('click', () => showHelp());
-/** A sample tile per layout, so the picker shows each shape in the game's colours. */
-const SAMPLE: Record<GridKind, Tile> = {
-  hex: [0, 0, 1, 2, 2, 3],
-  square: [0, 1, 2, 3],
-  tri: [0, 2, 1],
-  rhomb: [3, 2, 0, 1],
-  snub: [0, 1, 2, 3],
-};
+
+/** Level picked on the map. */
+let mapPick = 1;
+/** Wide screens name the shapes beside the mosaic. */
+const wide = matchMedia('(min-aspect-ratio: 1/1)');
 
 /**
- * Home: the 15 levels, five shapes in rows of three. Locked levels show a lock; played ones their stars.
- * From the menu it can be closed again; starting a level there drops the one being played.
+ * The map (home screen): the 15 levels as one mosaic, and a panel for the picked level. Tapping a level picks it,
+ * tapping it again plays it. Opened from the menu during a level, it can also go back to the board.
  */
-function showLevels(launch: boolean): void {
+function showMap(pick = nextLevel(progress).n): void {
+  cancelDrag();
   progress = loadProgress();
-  const rows = SHAPE_ORDER.map((k) => {
-    const ls = LEVELS.filter((l) => l.kind === k);
-    const open = isOpen(progress, ls[0]);
-    const cells = ls
-      .map((l) => {
-        const o = isOpen(progress, l);
-        const b = progress.best[l.n] ?? 0;
-        const st = starsFor(l, b);
-        return `<button type="button" class="lv${o ? '' : ' locked'}${l.n === level.n && !launch ? ' on' : ''}" data-n="${l.n}" ${o ? '' : 'disabled'}>
-          <b>${l.n}</b>${o ? `<span class="lv-stars">${[0, 1, 2].map((i) => `<i class="${i < st ? 'on' : ''}">★</i>`).join('')}</span><em>${b ? b : STEP_NAMES[l.step - 1]}</em>` : `<span class="lv-lock">${ICON.lock}</span>`}</button>`;
-      })
-      .join('');
-    return `<div class="lv-row${open ? '' : ' locked'}"><div class="lv-shape"><canvas data-kind="${k}"></canvas><span>${LAYOUT_NAMES[k]}</span></div>${cells}</div>`;
-  }).join('');
-  const nx = nextLevel(progress);
-  showModal(
-    `<h2>Bölümler</h2>
-     <p class="lv-total"><span>★ <b>${totalStars(progress)}</b>/${LEVELS.length * 3}</span><span>Toplam <b>${totalBest(progress)}</b> puan</span></p>
-     <div class="lv-map">${rows}</div>
-     ${launch ? '' : '<p class="muted">Yeni bir bölüme başlarsan şu anki bölüm kaybolur.</p>'}`,
-    [
-      ...(launch ? [] : [{ label: 'Vazgeç', action: () => {} }]),
-      { label: `Oyna: Bölüm ${nx.n}`, primary: true, action: () => startLevel(nx) },
-    ],
-    { cls: 'picker', dismissible: !launch },
-  );
-  modalBody.querySelectorAll<HTMLCanvasElement>('.lv-shape canvas').forEach((cv) => {
-    const k = cv.dataset.kind as GridKind;
-    const draw = () => (getLayout(k).shapes.size > 1 ? drawClusterIcon(cv, getLayout(k), 40) : drawTileIcon(cv, SAMPLE[k], getLayout(k), 40));
-    draw();
-    requestAnimationFrame(draw);
-  });
-  modalBody.querySelectorAll<HTMLButtonElement>('.lv:not(.locked)').forEach((b) =>
-    b.addEventListener('click', () => {
-      closeModal();
-      startLevel(LEVELS[Number(b.dataset.n) - 1]);
-    }),
-  );
+  mapPick = pick;
+  const back = playing ? `<button type="button" class="icon-btn" id="map-back" aria-label="Oyuna dön" title="Oyuna dön">${ICON.close}</button>` : '';
+  mapEl.innerHTML = `
+    <header>
+      <img src="${import.meta.env.BASE_URL}favicon.svg" alt="" draggable="false">
+      <h1>Sheqil</h1>
+      <span class="stars-total">${starIcon()}<span>${totalStars(progress)}/${LEVELS.length * 3}</span></span>
+      <button type="button" class="icon-btn" id="map-menu" aria-label="Menü" title="Menü">${ICON.menu}</button>${back}
+    </header>
+    <div class="art"></div>
+    <div class="panel">
+      <div class="pick"><h2></h2><p></p></div>
+      <div class="goal"></div>
+      <p class="note" aria-live="polite"></p>
+      <button type="button" class="big-btn" id="map-play"></button>
+    </div>`;
+  mapEl.hidden = false;
+  endEl.hidden = true;
+  mapEl.querySelector('#map-menu')!.addEventListener('click', showMenu);
+  mapEl.querySelector('#map-back')?.addEventListener('click', closeMap);
+  mapEl.querySelector('#map-play')!.addEventListener('click', playPick);
+  drawMap();
 }
+
+function closeMap(): void {
+  mapEl.hidden = true;
+  usePalette(kind);
+}
+
+function playPick(): void {
+  if (playing && mapPick === level.n) closeMap();
+  else startLevel(LEVELS[mapPick - 1]);
+}
+
+function drawMap(): void {
+  const l = LEVELS[mapPick - 1];
+  usePalette(l.kind);
+  const art = mapEl.querySelector('.art')!;
+  art.innerHTML = mosaicSvg(
+    { stars: LEVELS.map((x) => starsFor(x, progress.best[x.n] ?? 0)), open: LEVELS.map((x) => isOpen(progress, x)), selected: mapPick },
+    wide.matches && innerHeight > 520,
+  );
+  art.querySelectorAll<SVGGElement>('.mz').forEach((g) => {
+    const n = Number(g.dataset.n);
+    const hit = () => {
+      if (!isOpen(progress, LEVELS[n - 1])) {
+        sfx.invalid();
+        mapNote(`Bölüm ${n} kilitli. Önce ${n - 1}. bölümü geç.`);
+        g.animate([{ transform: 'translateX(0)' }, { transform: 'translateX(-5px)' }, { transform: 'translateX(5px)' }, { transform: 'translateX(0)' }], { duration: 200 });
+      } else if (n === mapPick) playPick();
+      else {
+        mapPick = n;
+        sfx.select();
+        drawMap();
+      }
+    };
+    g.addEventListener('click', hit);
+    g.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      e.preventDefault();
+      e.stopPropagation();
+      hit();
+      (mapEl.querySelector(`.mz[data-n="${mapPick}"]`) as SVGGElement | null)?.focus();
+    });
+  });
+  const b = progress.best[l.n] ?? 0;
+  const cur = playing && l.n === level.n;
+  mapEl.querySelector('.pick h2')!.textContent = `Bölüm ${l.n}`;
+  mapEl.querySelector('.pick p')!.innerHTML = `${LAYOUT_NAMES[l.kind]}, ${STEP_NAMES[l.step - 1].toLocaleLowerCase('tr')}${b ? `<br>En iyi ${b} puan` : ''}`;
+  setGoal(mapEl.querySelector('.goal')!, b, l.stars);
+  mapNote(playing && !cur ? 'Yarım kalan oyunun silinir.' : '');
+  mapEl.querySelector('#map-play')!.textContent = cur ? 'Devam et' : 'Oyna';
+}
+
+function mapNote(text: string): void {
+  mapEl.querySelector('.note')!.textContent = text;
+}
+wide.addEventListener('change', () => {
+  if (!mapEl.hidden) drawMap();
+});
 
 function askEnd(): void {
   if (game.finished) return levelEnd();
@@ -724,7 +848,8 @@ function askEnd(): void {
 const SPEAKER = '<path d="M4 9v6h4l5 4V5L8 9z"/>';
 const svg = (body: string) => `<svg viewBox="0 0 24 24" aria-hidden="true">${body}</svg>`;
 const ICON = {
-  help: $('#btn-help').innerHTML,
+  menu: svg('<path d="M4 6h16M4 12h16M4 18h10"/>'),
+  help: svg('<path d="M9.2 9a3 3 0 1 1 4.3 2.7c-.9.5-1.5 1.1-1.5 2.1v.7"/><circle cx="12" cy="18" r="1.1" fill="currentColor" stroke="none"/>'),
   sound: svg(`${SPEAKER}<path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/>`),
   hint: svg('<path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.6 10.8c.7.6 1.1 1.3 1.1 2.2h5c0-.9.4-1.6 1.1-2.2A6 6 0 0 0 12 3z"/>'),
   eye: svg('<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/>'),
@@ -732,14 +857,13 @@ const ICON = {
   end: svg('<path d="M6 21V4"/><path d="M6 4h11l-2.5 4L17 12H6"/>'),
   chevron: svg('<path d="m9 6 6 6-6 6"/>'),
   close: svg('<path d="M6 6l12 12M18 6 6 18"/>'),
-  lock: svg('<rect x="5" y="11" width="14" height="10" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>'),
-  levels: svg('<rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/>'),
+  levels: svg('<path d="M12 3 7.5 11h9ZM4 14h7v7H4ZM17 13.5l4 3.7-4 3.8-4-3.8Z"/>'),
   check: svg('<path d="m5 12.5 4.5 4.5L19 7.5"/>'),
 };
 
 /** What is being played, for the menu header. */
 function modeLine(): string {
-  return `Bölüm ${level.n} · ${LAYOUT_NAMES[kind]} · ${STEP_NAMES[level.step - 1]}`;
+  return `Bölüm ${level.n}: ${LAYOUT_NAMES[kind]}, ${STEP_NAMES[level.step - 1].toLocaleLowerCase('tr')}${best() ? `. Rekorun ${best()}` : ''}`;
 }
 
 /** A sample tile with all four terrains, for the theme previews and the menu header. */
@@ -747,49 +871,37 @@ const THEME_SAMPLE: Tile = [0, 0, 1, 2, 2, 3];
 
 /** The menu: game summary, look (theme), settings and actions. A centred card on desktop, a bottom sheet on phones. */
 function showMenu(): void {
+  const inGame = playing && mapEl.hidden;
   const themes = THEMES.map(
     (t) => `<button type="button" class="m-theme${t === theme() ? ' on' : ''}" data-theme="${t.id}" aria-pressed="${t === theme()}">
       <canvas></canvas><span class="m-theme-text"><b>${t.name}</b><em>${t.desc}</em></span><i class="m-tick">${ICON.check}</i></button>`,
   ).join('');
-  const sw = (id: string, icon: string, label: string, on: boolean, tint: string) =>
+  const sw = (id: string, icon: string, label: string, on: boolean) =>
     `<button type="button" class="m-row" id="${id}" role="switch" aria-checked="${on}">
-      <i class="m-ico" style="--tint:${tint}">${icon}</i><span>${label}</span><span class="m-switch"></span></button>`;
-  const act = (id: string, icon: string, label: string, tint: string, cls = '') =>
-    `<button type="button" class="m-row${cls}" id="${id}"><i class="m-ico" style="--tint:${tint}">${icon}</i><span>${label}</span><i class="m-chev">${ICON.chevron}</i></button>`;
+      <i class="m-ico">${icon}</i><span>${label}</span><span class="m-switch"></span></button>`;
+  const act = (id: string, icon: string, label: string) =>
+    `<button type="button" class="m-row" id="${id}"><i class="m-ico">${icon}</i><span>${label}</span><i class="m-chev">${ICON.chevron}</i></button>`;
   showModal(
     `<header class="m-head">
-       <canvas class="m-logo"></canvas>
-       <div class="m-title"><h2>Sheqil</h2><p>${modeLine()}</p></div>
-       <button type="button" class="m-close" aria-label="Kapat">${ICON.close}</button>
+       <div class="m-title"><h2>Menü</h2>${inGame ? `<p>${modeLine()}</p>` : ''}</div>
+       <button type="button" class="icon-btn m-close" aria-label="Kapat">${ICON.close}</button>
      </header>
-     <div class="m-stats">
-       <div><b>${game.score}</b><span>Skor</span></div>
-       <div><b>${level.stars[0]}</b><span>Hedef</span></div>
-       <div><b>${best()}</b><span>Rekor</span></div>
-     </div>
+     ${inGame ? `<div class="m-game">${act('m-levels', ICON.levels, 'Harita')}${act('m-new', ICON.new, 'Yeniden başla')}${act('m-end', ICON.end, 'Bölümü bitir')}</div>` : ''}
      <h3>Görünüm</h3>
      <div class="m-themes">${themes}</div>
      <h3>Ayarlar</h3>
      <div class="m-group">
-       ${sw('m-sound', ICON.sound, 'Ses', !sfx.isMuted(), '#3d8bd4')}
-       ${sw('m-hints', ICON.hint, 'Uygun yerleri göster', hintsOn, '#d0a21c')}
-       ${sw('m-patterns', ICON.eye, 'Renk körü desenleri', renderer.patternsOn, '#8a63c9')}
-     </div>
-     <h3>Oyun</h3>
-     <div class="m-group">
-       ${act('m-help', ICON.help, 'Nasıl oynanır', '#2f9b77')}
-       ${act('m-levels', ICON.levels, 'Bölümler', '#2f7fd0')}
-       ${act('m-new', ICON.new, 'Bölümü yeniden başlat', '#d08a1c')}
-       ${act('m-end', ICON.end, 'Bölümü bitir', '#c8503a', ' danger')}
+       ${sw('m-sound', ICON.sound, 'Ses', !sfx.isMuted())}
+       ${sw('m-hints', ICON.hint, 'Uygun yerleri göster', hintsOn)}
+       ${sw('m-patterns', ICON.eye, 'Renk körü desenleri', renderer.patternsOn)}
+       ${act('m-help', ICON.help, 'Nasıl oynanır')}
      </div>
      <p class="m-foot">Ada teması dokuları: <b>Tiny Swords</b> · Pixel Frog</p>`,
     [],
     { cls: 'menu', dismissible: true },
   );
   const body = modalBody;
-  const logo = body.querySelector<HTMLCanvasElement>('.m-logo')!;
   const drawPreviews = () => {
-    drawTileIcon(logo, THEME_SAMPLE, getLayout('hex'), 44);
     body.querySelectorAll<HTMLButtonElement>('.m-theme').forEach((b) => {
       const t = THEMES.find((x) => x.id === b.dataset.theme)!;
       drawTileIcon(b.querySelector('canvas')!, THEME_SAMPLE, getLayout('hex'), b.querySelector('canvas')!.getBoundingClientRect().width || 56, t);
@@ -829,12 +941,12 @@ function showMenu(): void {
     return renderer.patternsOn;
   });
   const then = (id: string, f: () => void) =>
-    body.querySelector(`#${id}`)!.addEventListener('click', () => {
+    body.querySelector(`#${id}`)?.addEventListener('click', () => {
       closeModal();
       f();
     });
   then('m-help', () => showHelp());
-  then('m-levels', () => showLevels(false));
+  then('m-levels', () => showMap(level.n));
   then('m-new', () => startLevel(level));
   then('m-end', askEnd);
 }
@@ -844,17 +956,23 @@ let menuRedraw: (() => void) | null = null;
 onThemeChange(() => {
   refreshSlots();
   refreshSpecials();
+  refreshQuests();
   if (!modal.hidden) menuRedraw?.();
+  if (!mapEl.hidden) drawMap();
 });
 
 $('#btn-menu').addEventListener('click', showMenu);
 
 window.addEventListener('keydown', (e) => {
-  if (busy) {
+  if (!modal.hidden) {
     if (e.key === 'Escape' && modalDismissible) closeModal();
-    else if (e.key === 'Escape' || e.key === 'Enter') (modalButtons.querySelector('.primary') as HTMLButtonElement | null)?.click();
     return;
   }
+  if (!mapEl.hidden) {
+    if (e.key === 'Escape' && playing) closeMap();
+    return;
+  }
+  if (!endEl.hidden) return;
   if (e.key >= '1' && e.key <= '3') select(Number(e.key) - 1);
   else if (e.key === 'm' || e.key === 'M') showMenu();
   else if (e.key === 'r' || e.key === 'R' || e.key === ' ' || e.key === 'e' || e.key === 'E') rotate(1);
@@ -867,12 +985,13 @@ window.addEventListener('keydown', (e) => {
 /** Tell the camera which parts of the board area are covered by the HUD and the missions panel. */
 function updateInsets(): void {
   const st = canvas.getBoundingClientRect();
-  const q = questsEl.getBoundingClientRect();
-  const h = document.querySelector('.hud')!.getBoundingClientRect();
+  const side = document.querySelector('.side')!.getBoundingClientRect();
   const portrait = st.height > st.width;
+  // the status line needs its strip only while it says something
+  const bottom = statusEl.textContent ? 34 : 12;
   renderer.insets = portrait
-    ? { top: Math.max(q.bottom, h.bottom) - st.top + 8, right: 0, bottom: 44, left: 0 }
-    : { top: 0, right: st.right - q.left + 8, bottom: 28, left: h.right - st.left + 8 };
+    ? { top: side.bottom - st.top + 10, right: 0, bottom, left: 0 }
+    : { top: 12, right: 12, bottom, left: side.right - st.left + 12 };
   renderer.frameShape(game);
 }
 
@@ -885,7 +1004,7 @@ const relayout = () => {
 window.addEventListener('resize', relayout);
 window.visualViewport?.addEventListener('resize', relayout);
 new ResizeObserver(relayout).observe(document.querySelector('.tray')!);
-new ResizeObserver(relayout).observe(questsEl);
+new ResizeObserver(relayout).observe(document.querySelector('.side')!);
 
 // ---- go -----------------------------------------------------------------------
 
@@ -895,12 +1014,13 @@ for (const k of Object.keys(localStorage)) {
 }
 // Old links carried ?seed= and ?grid= for free games; levels have neither.
 if (location.search) history.replaceState(null, '', location.pathname);
-// The next level waits behind the level map; the map opens at every launch (the rules first, on a first visit).
+// The next level waits behind the map, which opens at every launch (with the rules on top on a first visit).
 level = nextLevel(progress);
 startGame(randomSeed(), level.kind, level.opts);
-const askLevel = () => showLevels(true);
-if (!localStorage.getItem('sheqil.seenHelp')) showHelp(askLevel);
-else askLevel();
+showMap();
+if (!localStorage.getItem('sheqil.seenHelp')) showHelp();
+// the canvas can only write in the game's typeface once it is loaded
+void document.fonts?.load("700 20px Gabarito", 'Bölüm ğış');
 
 function frame(): void {
   const held = !!drag?.started;
