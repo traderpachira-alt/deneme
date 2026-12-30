@@ -1,4 +1,4 @@
-# Sheqil: tasarım dokümanı (v0.15)
+# Sheqil: tasarım dokümanı (v0.16)
 
 Tessel'in karo eşleştirme fikrinden esinlenen ama kodu sıfırdan yazılmış bir bulmaca oyunu.
 Tessel'den kod, görsel ya da isim alınmadı.
@@ -11,6 +11,13 @@ Bir deneme olarak başladı, v0.15'te ana oyun oldu.
 - **Puan:** üçgen başına 3 (dilim başına 1), 6 ve üstü üçgende ×2. Kombo yapısı önceki oyunla aynı: aynı hamlede ek grup +5, seri başına +2 (en çok 10).
 - **Döndürmenin bedeli:** İlk halinden farklı duran parçayla yapılan hamle yarım puan verir (yukarı yuvarlanır). İlk haline ya da aynı görünen bir yöne çevrilirse tam puan. Seri etkilenmez. Döndürme her zaman açıktır, kapatma ayarı denendi ve kaldırıldı.
   - Gösterimi: tepside ve sürüklerken "½" işareti ve sönük renk; patlamada tam puan yazısı ortadan kesilip yerine yarısı çıkar, ışık ve puan topları azalır. İlk döndürmede bir kez "Döndürünce yarım puan" yazar. İlk haline dönen parça parlar ve çan çalar.
+- **Ekranlar** (`src/hizli/ui.ts`, `style.css`):
+  - Giriş: arkada tahta kendi kendine sessizce oynar; logo, rekor, "Oyna", altında ses, müzik ve yardım. Yarım tur varsa "Devam et" ve "Yeni oyun" (tur yalnızca sayfa açıkken bekler, kaydedilmez).
+  - Oyun: ortada skor, solda rekor (seri başlayınca altındaki yazının yerini seri işareti alır), sağda duraklat.
+  - Duraklatma, yardım ve tur sonu alttan açılan kart. Ana düğme altın rengi ve hep en altta, başparmağın yakınında. Turu silen düğmeler bir kez daha sorar.
+  - Düğmeler alt kenar üzerinde durur, basınca iner. Yardım resimleri oyunun kendi çizim koduyla yapılır.
+- **Ses** (`src/hizli/sound.ts`): gerçek enstrüman kayıtları (marimba, el çanı, vibrafon, arp, kütük davul), ortak bir oda yankısı. Müzik ve efektler aynı tonda (do majör pentatonik); seride her patlama gamda bir basamak yukarıdan başlar. Parçayı almak ve sürüklemek sessiz.
+  - Müzik kayıt değil, sekiz akor üstüne canlı kurulan eşlik. Seri uzadıkça ritim katılır, patlamada kısa süre geri çekilir, giriş ekranında ve tur bitince boğuklaşır. Patlamalardan yaklaşık 13 dB kısık (`MUSIC`).
 - **Zorluk:** Oyuncu kendi hatasıyla kaybetmeli, dayatılan parçayla değil; ama tahta da boş kalmamalı. Tur uzunluğunu ve doluluğu parça boyundan çok renkler belirler.
   - Büyük parçalar önce iki temiz renk bloğudur, dağınık renkler sonra yavaşça gelir. Turları bitiren budur; hiç olmazsa botlar neredeyse hiç kaybetmiyor.
   - Parçalar 10-90. hamleler arasında büyür, renkler 30-130 arasında dağılır, küçük parçaların yalnızca onda biri tek renktir. Eski ayarda (küçüklerin yarısı tek renk) tahta hep boş kalıyordu.
@@ -233,7 +240,8 @@ Ada temasında kapanan bölgeler küçük birer manzaraya dönüşüyor: Orman b
 12. **v0.12:** hamle önizlemesi, yerleştirme ve zincir efektleri, sayan skor, tepsi animasyonu, titreşim; uygun yer önerileri açılıp kapatılabiliyor.
 13. **v0.13:** günlük, sefer ve serbest şekil seçimi kaldırıldı; yerine 5 şekil × 3 bölümlük, hedefli ve yıldızlı tek bir yol geldi.
 14. **v0.14:** yeni arayüz (karo atölyesi): mozaik harita, hedef çubuğu, boyanan karolu bölüm sonu, şekle göre zemin rengi, Gabarito yazı tipi; Kare + üçgen'in adı Kilim oldu.
-15. **v0.15 (bu sürüm):** hızlı tahta ana oyun oldu; 15 bölümlük oyun `bolumler.html` adresine taşındı.
+15. **v0.15:** hızlı tahta ana oyun oldu; 15 bölümlük oyun `bolumler.html` adresine taşındı.
+16. **v0.16 (bu sürüm):** giriş ekranı, yeni skor alanı, duraklatma, resimli yardım ve tur sonu kartı; müzik %30 kısıldı.
 
 ## Ayarlanabilir değerler
 - Oyunun değerleri `src/hizli/rules.ts` dosyasının başında. Aşağıdakiler önceki oyunun.
