@@ -210,6 +210,15 @@ Block Blast incelemesinden çıkan fikir, yalnızca üçgenle. Asıl oyunun kura
 - Tam tahta denendi ama turlar 200-450 hamleye uzadı.
 - Kare ve altıgende bu kuralla tahta neredeyse hiç boşalmıyor. Beğenilirse bu iki şekle ayrı bir çözüm gerekiyor.
 
+## Deneme: hızlı tahta (`hizli.html`)
+Boşalan tahta denemesinin geri bildiriminden çıktı: karoların kalkması iyi ama yer yavaş açılıyor, boşluğa yalnızca aynı karo giriyor, tur bitmiyor. Ayrı sayfa, kodu `src/hizli/` altında; asıl oyun ve boşalan tahta değişmedi.
+- **Yavaşlığın nedeni üçgen değil, iki kural:** her hamlede tek karo konması ve renk eşleme zorunluluğu. Simülasyonda aynı kurallarla kare de hızlanmadı (patlayan hamle karede %12, üçgende %40-50). Parçalı kuralda üçgen kareden daha gergin: parçalar yukarı ya da aşağı baktığı için sığacak yer daha az.
+- **Kural:** 1-4 üçgenlik, en çok iki renkli parçalar sığdığı her yere konur, renk engeli yok. Aynı renkten 4 ya da daha çok üçgen birleşince hepsi kalkar. Üç parçanın hiçbiri sığmayınca tur biter. Değiştirme, görev ve özel karo yok.
+- **Puan:** üçgen başına 3 (dilim başına 1), 6 ve üstü üçgende ×2. Kombo yapısı asıl oyunla aynı: aynı hamlede ek grup +5, seri başına +2 (en çok 10).
+- **Zorluk:** Parçalar 60. hamleye kadar yavaşça büyür. İlk 15 hamlede en az bir parça mutlaka sığar. Rekora ya da skora bakmaz.
+- **Tek tahta, tek rekor:** Üstteki çubuk rekora olan mesafeyi gösterir. Tur bitince tek düğmeyle yenisi başlar.
+- Botlarla (`npx tsx scripts/sim-hizli.ts 120`) tur ortancası: rastgele 20 hamle ve 48 puan, aceleci 29 ve 122, dikkatli 66 ve 546. Dikkatli bot yaklaşık her iki hamlede bir patlatıyor.
+
 ## Yol haritası
 1. **v0.1:** altıgen tahta, halkalar, sırayla açılma, puanlama, devam, değiştirme, geri bildirim efektleri.
 2. **v0.2:** zincir bonusları, görevler, özel karolar (joker, altın; silgi v0.5'te kaldırıldı).

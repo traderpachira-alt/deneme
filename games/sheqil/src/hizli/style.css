@@ -1,0 +1,35 @@
+/* Additions of the fast trial (hizli.html) to the main game's styles. */
+.record { display: flex; align-items: center; gap: 12px; font-size: 16px; font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.record .track { flex: 1; height: 12px; border-radius: var(--r-s); background: var(--raised); overflow: hidden; }
+.record .track i { display: block; height: 100%; width: 0; background: var(--gold); transition: width 0.35s ease-out; }
+.record.beaten { color: var(--gold); }
+.where { flex: 1; }
+.tray { justify-content: center; }
+.slot.nofit canvas { opacity: 0.3; }
+.over-score { display: block; font-size: 84px; font-weight: 800; line-height: 0.95; font-variant-numeric: tabular-nums; }
+.over-score.best { color: var(--gold); }
+.over-line { font-size: 18px; font-weight: 700; margin-top: 8px; }
+.over-facts { color: var(--muted); margin-top: 6px; }
+#modal-buttons.stack { flex-direction: column; }
+#modal-buttons.stack button { flex: none; }
+#modal.over { background: rgba(0, 0, 0, 0.35); }
+
+@media (max-aspect-ratio: 1/1) {
+  .tray { padding-top: 16px; }
+  .slot { max-width: 128px; }
+}
+@media (min-aspect-ratio: 1/1) and (max-height: 520px) {
+  .slot { --s: min(108px, calc((100dvh - 40px) / 3)); }
+  .over-score { font-size: 54px; }
+  .record { font-size: 14px; }
+  .card { padding: 16px 22px; }
+  .card h2 { font-size: 23px; margin-bottom: 6px; }
+  .card li { font-size: 15px; line-height: 1.35; margin-bottom: 4px; }
+  .buttons { margin-top: 14px; }
+  .buttons button { min-height: 46px; font-size: 16px; }
+  #modal-buttons.stack { display: grid; grid-template-columns: 1fr 1fr; }
+}
+@media (max-aspect-ratio: 1/1) and (max-height: 760px) {
+  .tray { grid-template-columns: minmax(0, 1fr); }
+  .slot { max-width: 112px; }
+}
