@@ -1,12 +1,12 @@
 // The game's page: one endless round against your own record. Rules are in rules.ts.
 import { sound } from './sound';
-import { COLORS } from '../tiles';
+import { drawPiece, paint, pieceTris, sizeCanvas, trace, triOf, type Map2, type Tri } from './draw';
 import { GOLD, PAPER, palette, usePalette } from '../palette';
 import { randomSeed } from '../rng';
 import { Effects, type Pt } from './effects';
+import { $, button, closeSheet, helpBody, ICON, openSheet, sheetOpen, sureButton, tools } from './ui';
 import { BIG, BOARD, BURST, FastGame, cellAt, isTurned, TILE_POINTS, type Outcome, type Piece, type Spot } from './rules';
 
-const $ = <T extends HTMLElement>(s: string) => document.querySelector<T>(s)!;
 const BEST_KEY = 'sheqil.hizli.best4'; // 4: turned pieces score half
 const HELP_KEY = 'sheqil.hizli.help3'; // 3: turned pieces score half
 /** Set once the player has been told on the board what turning costs. */
@@ -18,20 +18,19 @@ const ctx = canvas.getContext('2d')!;
 const slotEls = [...document.querySelectorAll<HTMLButtonElement>('.slot')];
 const dragEl = $('#drag');
 const dragCanvas = dragEl.querySelector('canvas')!;
-const modal = $('#modal');
 
 let game: FastGame;
 let best = Number(localStorage.getItem(BEST_KEY)) || 0;
 let bestAtStart = best;
-let startedAt = 0;
 let ended = false;
 let endTimer = 0;
+/** On the first screen the board plays by itself behind the logo: no sound, no points. */
+let demo = true;
+/** The round left for the first screen, to come back to. */
+let held: { game: FastGame; bestAtStart: number } | null = null;
 
 // ---------------------------------------------------------------- drawing
 
-interface Tri { x: number; y: number; poly: Pt[]; color: number; nb: (string | null)[]; k: string }
-
-const dprNow = () => Math.min(window.devicePixelRatio || 1, 3);
 /** Pixels per world unit, and where the board's centre is, in CSS px of the board canvas. */
 let unit = 20;
 let ox = 0;
@@ -40,148 +39,6 @@ const xs = BOARD.flatMap((c) => c.poly.map((p) => p.x));
 const ys = BOARD.flatMap((c) => c.poly.map((p) => p.y));
 const HALF_W = Math.max(...xs);
 const HALF_H = Math.max(...ys);
-const GAP = 0.055;
-
-const colorOf = (i: number) => COLORS[i].base;
-
-/** The outline of joined triangles as closed loops, walked edge by edge (all triangles wind the same way). */
-function outline(group: Tri[]): Pt[][] {
-  const has = new Map(group.map((t) => [t.k, t]));
-  const joined = (t: Tri, e: number) => (t.nb[e] ? has.get(t.nb[e]!) : undefined);
-  const seen = new Set<string>();
-  const loops: Pt[][] = [];
-  for (const t0 of group) for (let e0 = 0; e0 < 3; e0++) {
-    if (joined(t0, e0) || seen.has(`${t0.k}|${e0}`)) continue;
-    const loop: Pt[] = [];
-    let t = t0, e = e0;
-    do {
-      seen.add(`${t.k}|${e}`);
-      loop.push(t.poly[e]);
-      e = (e + 1) % 3;
-      for (let o = joined(t, e); o; o = joined(t, e)) {
-        e = (o.nb.indexOf(t.k) + 1) % 3;
-        t = o;
-      }
-    } while (t !== t0 || e !== e0);
-    // corners only: points in the middle of a straight side would spoil the rounding
-    loops.push(loop.filter((p, i) => {
-      const a = loop[(i + loop.length - 1) % loop.length], b = loop[(i + 1) % loop.length];
-      return Math.abs((p.x - a.x) * (b.y - p.y) - (p.y - a.y) * (b.x - p.x)) > 1e-6;
-    }));
-  }
-  return loops;
-}
-
-/** Move a loop's sides inwards by d. Triangles wind clockwise on screen, so inside is to the right of a side. */
-function shrink(loop: Pt[], d: number): Pt[] {
-  const n = loop.length;
-  const dir = loop.map((p, i) => {
-    const q = loop[(i + 1) % n], len = Math.hypot(q.x - p.x, q.y - p.y);
-    return { x: (q.x - p.x) / len, y: (q.y - p.y) / len };
-  });
-  return loop.map((p, i) => {
-    const u = dir[(i + n - 1) % n], v = dir[i];
-    const cross = u.x * v.y - u.y * v.x;
-    return { x: p.x + (d / cross) * (v.x - u.x), y: p.y + (d / cross) * (v.y - u.y) };
-  });
-}
-
-interface Look { s: number; alpha: number; /** Tiles that move together share an object; its middle is where they scale from. */ with?: Pt }
-type Map2 = (p: Pt) => Pt;
-
-/** Add the rounded outline of joined triangles to the path. Returns its top and bottom. */
-function trace(c: CanvasRenderingContext2D, group: Tri[], map: Map2, u: number, s = 1, mid: Pt = group[0]): [number, number] {
-  let top = Infinity, bottom = -Infinity;
-  for (const loop of outline(group)) {
-    const pts = shrink(loop, GAP).map((p) => map({ x: mid.x + (p.x - mid.x) * s, y: mid.y + (p.y - mid.y) * s }));
-    const n = pts.length;
-    c.moveTo((pts[n - 1].x + pts[0].x) / 2, (pts[n - 1].y + pts[0].y) / 2);
-    pts.forEach((p, i) => {
-      c.arcTo(p.x, p.y, pts[(i + 1) % n].x, pts[(i + 1) % n].y, 0.17 * u * s);
-      top = Math.min(top, p.y);
-      bottom = Math.max(bottom, p.y);
-    });
-    c.closePath();
-  }
-  return [top, bottom];
-}
-
-/** Joined triangles of one colour are drawn as one shape, lit from above, so groups read at a glance. */
-function paint(c: CanvasRenderingContext2D, tris: Tri[], at: (t: Tri) => Look, map: Map2, u: number): void {
-  const has = new Map(tris.map((t) => [t.k, t]));
-  const done = new Set<Tri>();
-  for (const t0 of tris) {
-    if (done.has(t0)) continue;
-    const { s, alpha, with: mate } = at(t0);
-    const group = [t0];
-    done.add(t0);
-    // a triangle that is moving or see-through is drawn apart from its neighbours
-    if (s === 1 || mate) for (const t of group) for (const k of t.nb) {
-      const o = k ? has.get(k) : undefined;
-      if (!o || done.has(o) || o.color !== t0.color) continue;
-      const q = at(o);
-      if (q.s !== s || q.alpha !== alpha || q.with !== mate) continue;
-      done.add(o);
-      group.push(o);
-    }
-    if (s <= 0 || alpha <= 0) continue;
-    c.globalAlpha = alpha;
-    c.fillStyle = colorOf(t0.color);
-    c.beginPath();
-    const [top, bottom] = trace(c, group, map, u, s, mate ?? t0);
-    c.fill();
-    const shine = c.createLinearGradient(0, top, 0, bottom);
-    shine.addColorStop(0, 'rgba(255,255,255,0.2)');
-    shine.addColorStop(0.45, 'rgba(255,255,255,0)');
-    shine.addColorStop(1, 'rgba(0,0,0,0.14)');
-    c.fillStyle = shine;
-    c.fill();
-  }
-  c.globalAlpha = 1;
-}
-
-const triOf = (k: string, color: number): Tri => {
-  const g = cellAt(k);
-  return { k, x: g.x, y: g.y, poly: g.poly, nb: g.nb, color };
-};
-
-/** A piece as triangles, with its middle and size. */
-function pieceTris(p: Piece): { tris: Tri[]; cx: number; cy: number; w: number; h: number } {
-  const H = 1.1 * Math.sqrt(3);
-  const up = (dy: number) => { // rows of centres are H apart for one direction, H/3 off for the other
-    const r = ((dy / H) % 1 + 1) % 1;
-    return r < 0.1 || r > 0.9 ? p.up : !p.up;
-  };
-  const tris = p.cells.map((q, i): Tri => {
-    const d = up(q.dy) ? 1 : -1;
-    return { k: String(i), x: q.dx, y: q.dy, color: q.color, nb: [null, null, null], poly: [{ x: q.dx, y: q.dy - (d * H * 2) / 3 }, { x: q.dx + d * 1.1, y: q.dy + (d * H) / 3 }, { x: q.dx - d * 1.1, y: q.dy + (d * H) / 3 }] };
-  });
-  const key = (a: Pt, b: Pt) => `${Math.round((a.x + b.x) * 20)},${Math.round((a.y + b.y) * 20)}`;
-  const edges = new Map<string, [Tri, number]>();
-  for (const t of tris) for (let e = 0; e < 3; e++) {
-    const k = key(t.poly[e], t.poly[(e + 1) % 3]);
-    const o = edges.get(k);
-    if (o) { t.nb[e] = o[0].k; o[0].nb[o[1]] = t.k; } else edges.set(k, [t, e]);
-  }
-  const px = tris.flatMap((t) => t.poly.map((q) => q.x)), py = tris.flatMap((t) => t.poly.map((q) => q.y));
-  const [x0, x1, y0, y1] = [Math.min(...px), Math.max(...px), Math.min(...py), Math.max(...py)];
-  return { tris, cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, w: x1 - x0, h: y1 - y0 };
-}
-
-function sizeCanvas(c: HTMLCanvasElement, w: number, h: number): CanvasRenderingContext2D {
-  const d = dprNow();
-  c.width = Math.round(w * d);
-  c.height = Math.round(h * d);
-  const x = c.getContext('2d')!;
-  x.setTransform(d, 0, 0, d, 0, 0);
-  return x;
-}
-
-function drawPiece(c: HTMLCanvasElement, p: Piece, w: number, h: number, u: number): void {
-  const x = sizeCanvas(c, w, h);
-  const m = pieceTris(p);
-  paint(x, m.tris, () => ({ s: 1, alpha: 1 }), (v) => ({ x: w / 2 + (v.x - m.cx) * u, y: h / 2 + (v.y - m.cy) * u }), u);
-}
 
 function drawTray(): void {
   slotEls.forEach((el, i) => {
@@ -386,19 +243,23 @@ function redraw(): void {
 }
 
 function layoutBoard(): void {
-  const w = stage.clientWidth, h = stage.clientHeight;
-  sizeCanvas(canvas, w, h);
+  const w = stage.clientWidth;
+  sizeCanvas(canvas, w, stage.clientHeight);
   const portrait = innerHeight >= innerWidth;
-  const box = $('.side').getBoundingClientRect(), hud = $('.hud').getBoundingClientRect();
-  const left = portrait ? 0 : box.right, top = portrait ? hud.bottom + 6 : 0;
+  const rect = (q: string) => $(q).getBoundingClientRect();
+  // offsets, not rects: the panel may still be sliding in
+  const brand = $('.brand'), panel = $('.home-panel');
+  const left = portrait ? 0 : demo ? $('#home').offsetWidth : rect('.side').right;
+  const top = !portrait ? 0 : demo ? brand.offsetTop + brand.offsetHeight + 4 : rect('.hud').bottom + 6;
+  const h = portrait && demo ? panel.offsetTop : stage.clientHeight;
   const pad = portrait ? 12 : 16;
   unit = Math.min((w - left - pad * 2) / (HALF_W * 2 + 0.64), (h - top - pad * 2) / (HALF_H * 2 + 0.56));
   ox = left + (w - left) / 2;
   oy = top + (h - top) / 2;
   const score = $('#score').getBoundingClientRect(), r = canvas.getBoundingClientRect();
-  fx.target = { x: score.left - r.left + Math.min(score.width, 60) / 2, y: score.top - r.top + score.height / 2 };
+  fx.target = { x: score.left - r.left + (portrait ? score.width : Math.min(score.width, 60)) / 2, y: score.top - r.top + score.height / 2 };
   boardTop = { y: portrait ? Math.max(top + 24, oy - HALF_H * unit - 30) : oy - HALF_H * unit * 0.6, x: ox };
-  drawTray();
+  if (!demo) drawTray();
   redraw();
 }
 
@@ -414,7 +275,7 @@ function praise(tiles: number, groups: number, streak: number): number {
 }
 
 /** Android only; iOS Safari has no vibration for web pages. */
-const buzz = (pattern: number | number[]) => { if (!sound.isMuted()) navigator.vibrate?.(pattern); };
+const buzz = (pattern: number | number[]) => { if (!demo && !sound.isMuted()) navigator.vibrate?.(pattern); };
 
 function commit(slot: number, spot: Spot): void {
   const p = game.tray[slot]!;
@@ -423,7 +284,6 @@ function commit(slot: number, spot: Spot): void {
   const hadRecord = bestAtStart > 0 && game.score > bestAtStart;
   const out = game.play(slot, spot.keys);
   const now = performance.now();
-  if (!startedAt) startedAt = now;
   const move = !calm.matches;
   const mid = (keys: string[]): Pt => {
     const c = keys.map(cellAt);
@@ -431,7 +291,7 @@ function commit(slot: number, spot: Spot): void {
   };
   const drop = mid(spot.keys);
   const pan = Math.max(-0.6, Math.min(0.6, drop.x / HALF_W));
-  sound.place(spot.keys.length, pan);
+  if (!demo) sound.place(spot.keys.length, pan);
   buzz(8);
   const stay = spot.keys.filter((k) => game.board.has(k));
   if (move) {
@@ -458,12 +318,12 @@ function commit(slot: number, spot: Spot): void {
         fx.pop(X(tri.x), Y(tri.y), unit, tri.color, from + 30, { x: (tri.x - c.x) / d, y: (tri.y - c.y) / d }, few);
       });
       fx.blast(px.x, px.y, unit, g.color, out.half ? g.keys.length / 2 : g.keys.length, now + HOLD);
-      arrive = fx.orbit(order.slice(0, out.half ? Math.ceil(order.length / 2) : undefined).map((t) => ({ x: X(t.x), y: Y(t.y) })), g.color, now + HOLD + 130);
+      if (!demo) arrive = fx.orbit(order.slice(0, out.half ? Math.ceil(order.length / 2) : undefined).map((t) => ({ x: X(t.x), y: Y(t.y) })), g.color, now + HOLD + 130);
     }
     const whole = g.keys.length * TILE_POINTS * (g.keys.length >= BIG ? 2 : 1);
-    fx.text({ ...px, text: `+${out.half && move ? whole : g.points}`, half: out.half && move ? `+${g.points}` : undefined, from: now + (move ? HOLD : 0), size: g.points >= 36 ? 42 : 30, life: out.half ? 1150 : 800, color: PAPER, rise: move ? 30 : 1 });
+    if (!demo) fx.text({ ...px, text: `+${out.half && move ? whole : g.points}`, half: out.half && move ? `+${g.points}` : undefined, from: now + (move ? HOLD : 0), size: g.points >= 36 ? 42 : 30, life: out.half ? 1150 : 800, color: PAPER, rise: move ? 30 : 1 });
   }
-  if (tiles) {
+  if (tiles && !demo) {
     const level = praise(tiles, out.groups.length, game.streak);
     const beat = bestAtStart > 0 && !hadRecord && game.score > bestAtStart;
     const clean = !game.board.size;
@@ -480,6 +340,7 @@ function commit(slot: number, spot: Spot): void {
       sound.celebrate();
     }
   }
+  if (demo) { redraw(); return; }
   turns[slot] = 0;
   setHeat(game.streak, now);
   sound.setHeat(game.streak < 2 ? 0 : Math.min(1, game.streak / 6));
@@ -522,39 +383,62 @@ function hud(burst = false): void {
   st.style.setProperty('--hot', String(Math.min(1, game.streak / 6)));
   if (burst && game.streak >= 2) replay(st, 'bump');
   const beaten = bestAtStart > 0 && game.score > bestAtStart;
-  $('.record').classList.toggle('beaten', beaten);
-  $('#record').textContent = !bestAtStart ? 'İlk tur' : beaten ? 'Yeni rekor' : `Rekor ${bestAtStart}`;
+  $('.hud').classList.toggle('beaten', beaten);
+  $('.hud').classList.toggle('first', !bestAtStart);
+  $('#record').textContent = String(beaten ? game.score : bestAtStart);
+  // the streak takes the place of the small label
+  const note = $('#record-note');
+  note.hidden = !st.hidden;
+  note.textContent = !bestAtStart ? 'İlk tur' : beaten ? 'Yeni rekor' : 'Rekor';
   $('#record-fill').style.width = bestAtStart ? `${Math.min(100, (game.score / bestAtStart) * 100)}%` : '0';
 }
 
-function start(seed = randomSeed()): void {
+/** Show a round on a still board: a new one, one that was left, or the one that plays by itself. */
+function view(round: FastGame, screen: 'home' | 'play'): void {
   clearTimeout(endTimer);
-  game = new FastGame(seed);
+  clearTimeout(demoTimer);
+  cancelDrag();
+  game = round;
+  demo = screen === 'home';
+  document.body.dataset.screen = screen;
   ended = false;
-  bestAtStart = best;
-  startedAt = 0;
   fading = 0;
   leaving = []; landings = []; glints = [];
+  turns.fill(0);
   fx.clear();
   heat = { from: 0, to: 0, at: 0 };
   intro = calm.matches ? 0 : performance.now();
-  shown = 0;
-  tally = { from: 0, to: 0, at: 0 };
-  $('#score').textContent = '0';
-  dropGhost();
-  modal.hidden = true;
-  sound.far(false);
-  sound.setHeat(0);
-  hud();
+  shown = demo ? 0 : round.score;
+  tally = { from: shown, to: shown, at: 0 };
+  $('#score').textContent = String(shown);
+  closeSheet();
+  sound.far(demo);
+  if (!demo) {
+    setHeat(round.streak, performance.now());
+    hud();
+  }
+  sound.setHeat(demo || round.streak < 2 ? 0 : Math.min(1, round.streak / 6));
   layoutBoard();
+}
+
+function start(seed = randomSeed()): void {
+  held = null;
+  bestAtStart = best;
+  view(new FastGame(seed), 'play');
+}
+
+/** The play button: a new round, after the rules if they were never seen. */
+function play(): void {
+  const go = () => { start(); sound.go(); };
+  if (localStorage.getItem(HELP_KEY)) go(); else help(go, 'Başla');
 }
 
 function finish(): void {
   ended = true;
-  const record = game.score > bestAtStart;
-  const secs = Math.round((performance.now() - startedAt) / 1000);
+  const { score, moves, bestStreak, burstTiles } = game;
+  const record = score > bestAtStart;
   if (record) {
-    best = game.score;
+    best = score;
     localStorage.setItem(BEST_KEY, String(best));
   }
   fading = performance.now() + 350;
@@ -562,55 +446,98 @@ function finish(): void {
   endTimer = window.setTimeout(() => {
     if (record && bestAtStart) sound.celebrate(); else sound.over();
     sound.far(true);
-    const short = bestAtStart - game.score;
-    const line = record ? (bestAtStart ? `Yeni rekor! Eskisi ${bestAtStart} idi.` : 'İlk rekorun bu.') : short ? `Rekorun ${bestAtStart}, ${short} puan geride kaldın.` : 'Rekorunu yakaladın ama geçemedin.';
-    const time = secs >= 60 ? `${Math.floor(secs / 60)} dk ${secs % 60} sn` : `${secs} sn`;
-    show(
-      `<h2>Yer kalmadı</h2><b class="over-score${record ? ' best' : ''}">${game.score}</b><p class="over-line">${line}</p><p class="over-facts">${game.moves} hamle, ${time}, en uzun seri ${game.bestStreak}</p>`,
-      [['Bir tur daha', () => start(), true]],
-      true,
+    const short = bestAtStart - score;
+    const line = record ? (bestAtStart ? `Eski rekorun ${bestAtStart} idi` : 'İlk rekorun bu') : short ? `Rekora ${short} puan kaldı` : 'Rekorunu yakaladın';
+    const fact = (n: number, name: string) => `<div><b>${n}</b><span>${name}</span></div>`;
+    openSheet(
+      `over${record ? ' won' : ''}`,
+      [`<div class="over-head">${record && bestAtStart ? ICON.crown : ''}<h2>${record && bestAtStart ? 'Yeni rekor!' : 'Yer kalmadı'}</h2></div><b class="over-score">${score}</b><p class="over-line">${line}</p><div class="facts">${fact(moves, 'Hamle')}${fact(bestStreak, 'En uzun seri')}${fact(burstTiles, 'Patlayan üçgen')}</div>`],
+      [button('Ana ekran', ICON.home, goHome, 'square'), button('Tekrar oyna', ICON.again, () => { start(); sound.go(); }, 'primary')],
+      null,
     );
+    runUp($('.over-score'), score);
   }, 1050);
 }
 
-// ---------------------------------------------------------------- cards
-
-function show(html: string, buttons: [string, () => void, boolean?][], over = false): void {
-  cancelDrag();
-  $('#modal-body').innerHTML = html;
-  const box = $('#modal-buttons');
-  box.classList.toggle('stack', buttons.length > 2);
-  modal.classList.toggle('over', over);
-  box.replaceChildren(...buttons.map(([text, run, primary]) => {
-    const b = document.createElement('button');
-    b.textContent = text;
-    if (primary) b.className = 'primary';
-    b.onclick = run;
-    return b;
-  }));
-  modal.hidden = false;
+/** A number that runs up to its value. */
+function runUp(el: HTMLElement, to: number): void {
+  if (calm.matches || document.hidden) return;
+  const from = performance.now();
+  const step = (now: number) => {
+    const p = ramp(now, from, 700);
+    el.textContent = String(Math.round(to * (1 - (1 - p) ** 3)));
+    if (p < 1 && el.isConnected) requestAnimationFrame(step);
+  };
+  step(from);
 }
-const hide = () => { modal.hidden = true; };
 
-function help(): void {
-  show(
-    `<h2>Nasıl oynanır</h2><ul><li>Parçayı sürükle, sığdığı herhangi bir yere bırak. Renklerin uyması gerekmez.</li><li>Döndürmek için parçaya <b>dokun</b>. Döndürülmüş parça <b>yarım puan</b> verir, ilk haline çevirirsen tam puan.</li><li>Aynı renkten <b>${BURST} üçgen</b> birleşince patlar ve yerleri açılır.</li><li>Art arda patlatırsan serin büyür, her patlama daha çok puan verir.</li><li>Hiçbir parça sığmayınca tur biter.</li></ul>`,
-    [['Başla', () => { localStorage.setItem(HELP_KEY, '1'); hide(); }, true]],
+// ---------------------------------------------------------------- first screen, pause, help
+
+function help(then: () => void, label = 'Tamam'): void {
+  const done = () => { localStorage.setItem(HELP_KEY, '1'); closeSheet(); then(); };
+  openSheet('help', ['<h2>Nasıl oynanır</h2>', helpBody(), '<p class="help-end">Hiçbir parça sığmayınca tur biter.</p>'], [button(label, '', done, 'primary')], done);
+}
+
+function pause(): void {
+  if (ended || demo) return;
+  cancelDrag();
+  openSheet(
+    'pause',
+    ['<h2>Duraklatıldı</h2>', tools(() => help(pause))],
+    [
+      sureButton('Yeniden başla', 'Emin misin?', ICON.again, () => { start(); sound.go(); }),
+      button('Ana ekran', ICON.home, goHome),
+      button('Devam et', ICON.play, closeSheet, 'primary'),
+    ],
+    closeSheet,
   );
 }
+$('#btn-menu').onclick = pause;
 
-function menu(): void {
-  if (ended) return;
-  show('<h2>Sheqil</h2>', [
-    ['Devam et', hide, true],
-    ['Baştan başla', () => start()],
-    [sound.isMuted() ? 'Sesi aç' : 'Sesi kapat', () => { sound.toggle(); menu(); }],
-    [sound.hasMusic() ? 'Müziği kapat' : 'Müziği aç', () => { sound.toggleMusic(); menu(); }],
-    ['Nasıl oynanır', help],
-  ]);
+function goHome(): void {
+  held = !ended && !demo && game.moves ? { game, bestAtStart } : null;
+  $('#home-best').innerHTML = best ? `${ICON.crown}<b>${best}</b><span>Rekor</span>` : '<p>Aynı renkten dört üçgeni birleştir, patlat.</p>';
+  $('#home-actions').replaceChildren(...(held
+    ? [button('Devam et', ICON.play, resume, 'primary'), sureButton('Yeni oyun', 'Emin misin?', ICON.again, play)]
+    : [button('Oyna', ICON.play, play, 'primary')]));
+  view(new FastGame(randomSeed()), 'home');
+  // without motion: a still picture of a round
+  if (calm.matches) for (let i = 0; i < 9; i++) demoMove();
+  else demoTimer = window.setTimeout(demoStep, 900);
 }
-$('#btn-menu').onclick = menu;
-modal.addEventListener('click', (e) => { if (e.target === modal && !ended) hide(); });
+
+function resume(): void {
+  const h = held!;
+  held = null;
+  bestAtStart = h.bestAtStart;
+  view(h.game, 'play');
+}
+
+let demoTimer = 0;
+/** The best of some random moves: bursts first, then big pieces. */
+function demoMove(): void {
+  let pick: { slot: number; p: Piece; spot: Spot; v: number } | null = null;
+  for (let i = 0; i < 24; i++) {
+    const slot = Math.floor(Math.random() * 3);
+    const p = game.turn(slot);
+    const spots = game.spots(p);
+    if (!spots.length) continue;
+    const spot = spots[Math.floor(Math.random() * spots.length)];
+    const v = game.preview(p, spot.keys).groups.length * 10 + p.cells.length;
+    if (!pick || v > pick.v) pick = { slot, p, spot, v };
+  }
+  if (!pick) return;
+  game.tray[pick.slot] = pick.p;
+  commit(pick.slot, pick.spot);
+}
+function demoStep(): void {
+  if (!demo) return;
+  if (!document.hidden && !sheetOpen()) {
+    if (game.moves > 40 || game.over) view(new FastGame(randomSeed()), 'home');
+    else demoMove();
+  }
+  demoTimer = window.setTimeout(demoStep, 1150);
+}
 
 // ---------------------------------------------------------------- dragging
 
@@ -717,7 +644,7 @@ function moveDrag(e: PointerEvent): void {
 // drag to place, tap to turn
 slotEls.forEach((el, slot) => {
   el.addEventListener('pointerdown', (e) => {
-    if (drag || ended || !modal.hidden || e.button) return;
+    if (drag || ended || sheetOpen() || e.button) return;
     const p = game.tray[slot];
     if (!p) return;
     e.preventDefault();
@@ -740,7 +667,7 @@ slotEls.forEach((el, slot) => {
   });
   el.addEventListener('pointercancel', (e) => { if (drag?.id === e.pointerId) cancelDrag(); });
   // keyboard: Enter or Space turns the piece
-  el.addEventListener('click', (e) => { if (e.detail === 0 && modal.hidden) turn(slot); });
+  el.addEventListener('click', (e) => { if (e.detail === 0 && !sheetOpen()) turn(slot); });
 });
 // while a piece is held: a second finger, the right button, the wheel or R turns it
 window.addEventListener('pointerdown', (e) => { if (drag?.moved && e.pointerId !== drag.id) turn(drag.slot); });
@@ -752,21 +679,24 @@ window.addEventListener('wheel', (e) => {
   turn(drag.slot);
 }, { passive: true });
 
+// every button answers with the same soft knock
+document.addEventListener('click', (e) => { if ((e.target as Element).closest?.('.btn, .tool, .icon-btn')) sound.tap(); });
 document.addEventListener('contextmenu', (e) => e.preventDefault());
 document.addEventListener('gesturestart', (e) => e.preventDefault());
 window.addEventListener('resize', layoutBoard);
 new ResizeObserver(layoutBoard).observe(stage);
 
 usePalette('tri');
-start();
+$('#home-tools').append(tools(() => help(() => {})));
+goHome();
 void document.fonts?.ready.then(layoutBoard);
-if (!localStorage.getItem(HELP_KEY)) help();
 
 // for the automatic checks
 Object.assign(window, {
   hizli: {
     get game() { return game; },
     start,
+    home: goHome,
     commit,
     middle: (slot: number, s: Spot) => { const m = pieceTris(game.tray[slot]!); const r = canvas.getBoundingClientRect(); return { x: r.left + X(s.x + m.cx), y: r.top + Y(s.y + m.cy), h: m.h * unit }; },
   },

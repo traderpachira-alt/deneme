@@ -18,18 +18,21 @@
     <link rel="stylesheet" href="./src/style.css" />
     <link rel="stylesheet" href="./src/hizli/style.css" />
   </head>
-  <body>
+  <body data-screen="home">
     <div id="app">
       <main id="stage">
         <canvas id="board"></canvas>
         <div class="side">
           <header class="hud">
             <div class="score-row">
+              <div class="best">
+                <span class="best-row"><svg viewBox="0 0 24 24" aria-hidden="true" class="crown"><path d="M4 18.5 2.8 8l5 3.8L12 5l4.2 6.8 5-3.8L20 18.5Z" fill="currentColor"/></svg><b id="record"></b></span>
+                <span class="best-note"><span id="record-note"></span><span class="streak" id="streak" hidden></span></span>
+              </div>
               <b id="score">0</b>
-              <span class="where"><span class="streak" id="streak" hidden></span></span>
-              <button id="btn-menu" class="icon-btn" title="Menü" aria-label="Menü"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg></button>
+              <button id="btn-menu" class="icon-btn" aria-label="Duraklat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 6v12M15.5 6v12" stroke-width="4"/></svg></button>
             </div>
-            <div class="record"><div class="track"><i id="record-fill"></i></div><span id="record"></span></div>
+            <div class="track"><i id="record-fill"></i></div>
           </header>
         </div>
       </main>
@@ -41,11 +44,19 @@
         </div>
       </aside>
     </div>
+    <section id="home" aria-label="Giriş">
+      <header class="brand"><img src="/favicon.svg" alt="" /><h1 aria-label="Sheqil"><i>S</i><i>h</i><i>e</i><i>q</i><i>i</i><i>l</i></h1></header>
+      <div class="home-panel">
+        <div id="home-best"></div>
+        <div id="home-actions"></div>
+        <div id="home-tools"></div>
+      </div>
+    </section>
     <div id="drag" hidden><canvas></canvas><i class="chip">½</i></div>
     <div id="modal" hidden>
       <div class="card" role="dialog" aria-modal="true">
         <div id="modal-body"></div>
-        <div id="modal-buttons" class="buttons"></div>
+        <div id="modal-buttons"></div>
       </div>
     </div>
     <script type="module" src="./src/hizli/main.ts"></script>

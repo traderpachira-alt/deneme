@@ -143,6 +143,16 @@ export class Mixer {
     this.note('chime', 84, 0.16, at + 0.13, this.fx, { wet: 0.5 });
   }
 
+  /** A button. */
+  tap(at = this.now): void {
+    this.note('marimba', 64, 0.16, at, this.fx, { wet: 0.1, cut: 0.25 });
+  }
+
+  /** A round begins. */
+  go(at = this.now): void {
+    [60, 67, 72, 76].forEach((m, i) => this.note('harp', m, 0.26, at + i * 0.06, this.fx, { pan: -0.3 + i * 0.2, wet: 0.5 }));
+  }
+
   /** A burst: a marimba run up with glass on top. Each burst in a row starts one step higher. */
   burst(streak: number, tiles: number, level: number, pan = 0, at = this.now): void {
     const base = Math.min(streak - 1, 8);
@@ -263,8 +273,8 @@ export class Mixer {
   }
 }
 
-/** Well under the effects: about 10 dB quieter than a burst. */
-const MUSIC = 0.23;
+/** Well under the effects: about 13 dB quieter than a burst. */
+const MUSIC = 0.161;
 const BEAT = 60 / 92;
 const CHORDS = [
   { bass: 48, pad: [64, 67, 74] }, // C
@@ -329,6 +339,8 @@ const on = (f: (m: Mixer) => void) => {
 export const sound = {
   place: (size: number, pan: number) => on((m) => m.place(size, pan)),
   turn: (count: number) => on((m) => m.turn(count)),
+  tap: () => on((m) => m.tap()),
+  go: () => on((m) => m.go()),
   whole: () => on((m) => m.whole()),
   /** `delay`: seconds until the tiles break on screen. */
   burst: (streak: number, tiles: number, level: number, pan: number, delay: number) => on((m) => m.burst(streak, tiles, level, pan, m.ctx.currentTime + delay)),
