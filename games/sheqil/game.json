@@ -1,5 +1,5 @@
 {
   "title": "Sheqil",
-  "description": "Kenar renklerini eşleştir, bölgeleri kapat. Üçgenden başlayıp beş karo şeklinde 15 bölüm: her bölümde bir hedef puan ve üç yıldız.",
-  "status": "v0.14: yeni arayüz, mozaik harita ve hedef çubuğu"
+  "description": "Parçaları sürükleyip yerleştir, aynı renkten dört üçgeni birleştir, patlat ve yer aç. Tek tur, tek rekor.",
+  "status": "v0.15: hızlı tahta artık ana oyun"
 }

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds public/sounds/hizli/*.mp3 (the fast trial) from the Versilian Community Sample Library, CC0:
+# Builds public/sounds/hizli/*.mp3 (the game) from the Versilian Community Sample Library, CC0:
 #   git clone --depth 1 --filter=blob:none --no-checkout https://github.com/sgossner/VCSL $SRC   (then check out the folders below)
 #   scripts/sounds/make_hizli.sh $SRC
 set -euo pipefail

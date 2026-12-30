@@ -1,4 +1,4 @@
-/* Additions of the fast trial (hizli.html) to the main game's styles. */
+/* Additions of the game (index.html) to the shared styles. */
 .record { display: flex; align-items: center; gap: 12px; font-size: 16px; font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .record .track { flex: 1; height: 12px; border-radius: var(--r-s); background: var(--raised); overflow: hidden; }
 .record .track i { display: block; height: 100%; width: 0; background: var(--gold); transition: width 0.35s ease-out; }

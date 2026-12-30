@@ -5,7 +5,7 @@ export default defineConfig({
   base: './',
   build: {
     target: 'es2020',
-    // hizli.html is the trial of the fast board (see src/hizli)
-    rollupOptions: { input: ['index.html', 'hizli.html'] },
+    // index.html is the game (src/hizli), bolumler.html the earlier game with 15 levels (src/main.ts)
+    rollupOptions: { input: ['index.html', 'bolumler.html'] },
   },
 });

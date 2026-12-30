@@ -1,4 +1,4 @@
-// The fast trial's page: one endless round against your own record. Rules are in rules.ts.
+// The game's page: one endless round against your own record. Rules are in rules.ts.
 import { sound } from './sound';
 import { COLORS } from '../tiles';
 import { GOLD, PAPER, palette, usePalette } from '../palette';
@@ -601,7 +601,7 @@ function help(): void {
 
 function menu(): void {
   if (ended) return;
-  show('<h2>Hızlı tahta</h2><p class="muted">Sheqil denemesi</p>', [
+  show('<h2>Sheqil</h2>', [
     ['Devam et', hide, true],
     ['Baştan başla', () => start()],
     [sound.isMuted() ? 'Sesi aç' : 'Sesi kapat', () => { sound.toggle(); menu(); }],

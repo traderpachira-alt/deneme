@@ -1,7 +1,24 @@
-# Sheqil: tasarım dokümanı (v0.14)
+# Sheqil: tasarım dokümanı (v0.15)
 
 Tessel'in karo eşleştirme fikrinden esinlenen ama kodu sıfırdan yazılmış bir bulmaca oyunu.
 Tessel'den kod, görsel ya da isim alınmadı.
+
+## Oyun: hızlı tahta (`index.html`)
+Bir deneme olarak başladı, v0.15'te ana oyun oldu.
+İlk deneme "boşalan tahta" idi (bütün dilimleri kapanan karo kalkıyordu). Karoların kalkması beğenildi ama yer yavaş açılıyor, boşluğa yalnızca aynı karo giriyor, tur bitmiyordu; o deneme kaldırıldı, kodu 76cc6b6 commit'inde. Oyunun kodu `src/hizli/` altında.
+- **Yavaşlığın nedeni üçgen değil, iki kural:** her hamlede tek karo konması ve renk eşleme zorunluluğu. Simülasyonda aynı kurallarla kare de hızlanmadı (patlayan hamle karede %12, üçgende %40-50). Parçalı kuralda üçgen kareden daha gergin: parçalar yukarı ya da aşağı baktığı için sığacak yer daha az.
+- **Kural:** 1-6 üçgenlik, en çok iki renkli parçalar sığdığı her yere konur, renk engeli yok. Parçaya dokununca 60° döner; sürüklerken ikinci parmak, sağ tuş, tekerlek ya da R döndürür. Yalnızca döndürülünce sığan parçanın köşesinde dönme işareti çıkar. Aynı renkten 4 ya da daha çok üçgen birleşince hepsi kalkar. Üç parçanın hiçbiri hiçbir yönde sığmayınca tur biter. Değiştirme, görev ve özel karo yok.
+- **Puan:** üçgen başına 3 (dilim başına 1), 6 ve üstü üçgende ×2. Kombo yapısı önceki oyunla aynı: aynı hamlede ek grup +5, seri başına +2 (en çok 10).
+- **Döndürmenin bedeli:** İlk halinden farklı duran parçayla yapılan hamle yarım puan verir (yukarı yuvarlanır). İlk haline ya da aynı görünen bir yöne çevrilirse tam puan. Seri etkilenmez. Döndürme her zaman açıktır, kapatma ayarı denendi ve kaldırıldı.
+  - Gösterimi: tepside ve sürüklerken "½" işareti ve sönük renk; patlamada tam puan yazısı ortadan kesilip yerine yarısı çıkar, ışık ve puan topları azalır. İlk döndürmede bir kez "Döndürünce yarım puan" yazar. İlk haline dönen parça parlar ve çan çalar.
+- **Zorluk:** Oyuncu kendi hatasıyla kaybetmeli, dayatılan parçayla değil; ama tahta da boş kalmamalı. Tur uzunluğunu ve doluluğu parça boyundan çok renkler belirler.
+  - Büyük parçalar önce iki temiz renk bloğudur, dağınık renkler sonra yavaşça gelir. Turları bitiren budur; hiç olmazsa botlar neredeyse hiç kaybetmiyor.
+  - Parçalar 10-90. hamleler arasında büyür, renkler 30-130 arasında dağılır, küçük parçaların yalnızca onda biri tek renktir. Eski ayarda (küçüklerin yarısı tek renk) tahta hep boş kalıyordu.
+  - Tepside her zaman en çok 2 üçgenlik bir parça bulunur; tur, tahta gerçekten dolunca biter.
+- Botlarla (`npx tsx scripts/sim-hizli.ts 30 usual`) tur ortancası, hamle ve puan: aceleci 58 ve 277, olağan 143 ve 1113, dikkatli 208 ve 1939. Botlar yarım puana rağmen hamlelerin %70-80'inde döndürüyor: yarım puanlık patlama patlamamaktan iyidir. Olağan botta 15-100. hamlelerin %5'inde tahtanın beşte birinden azı dolu; dikkatli botta %73'ünde.
+
+# Önceki oyun: 15 bölüm (`bolumler.html`)
+Buradan "Yol haritası"na kadar olan bölümler önceki oyunu anlatır. Duruyor ama geliştirilmiyor.
 
 ## Çekirdek döngü
 1. Altta 3 karo var. Birini seç, döndür, tahtaya koy.
@@ -192,18 +209,7 @@ Günlük meydan okuma (herkese aynı tahta), sefer (sınırlı karo, seviye hede
 ## Manzaralar (v0.11)
 Ada temasında kapanan bölgeler küçük birer manzaraya dönüşüyor: Orman bölgelerinde ağaçlar, Tarla'da koyunlar, Toprak'ta altın yığınları, Su'da ördek ve kayalar. Bölge büyüdükçe daha çok (en fazla 3) süs çıkıyor; her biri küçük bir zıplamayla beliriyor ve hafifçe hareket ediyor. Karo sürüklenirken soluklaşıyorlar. Görseller yine Tiny Swords paketinden.
 
-## Deneme: hızlı tahta (`hizli.html`)
-İlk deneme "boşalan tahta" idi (bütün dilimleri kapanan karo kalkıyordu). Karoların kalkması beğenildi ama yer yavaş açılıyor, boşluğa yalnızca aynı karo giriyor, tur bitmiyordu; o deneme kaldırıldı, kodu 76cc6b6 commit'inde. Bu deneme ayrı sayfa, kodu `src/hizli/` altında; asıl oyun değişmedi.
-- **Yavaşlığın nedeni üçgen değil, iki kural:** her hamlede tek karo konması ve renk eşleme zorunluluğu. Simülasyonda aynı kurallarla kare de hızlanmadı (patlayan hamle karede %12, üçgende %40-50). Parçalı kuralda üçgen kareden daha gergin: parçalar yukarı ya da aşağı baktığı için sığacak yer daha az.
-- **Kural:** 1-6 üçgenlik, en çok iki renkli parçalar sığdığı her yere konur, renk engeli yok. Parçaya dokununca 60° döner; sürüklerken ikinci parmak, sağ tuş, tekerlek ya da R döndürür. Yalnızca döndürülünce sığan parçanın köşesinde dönme işareti çıkar. Aynı renkten 4 ya da daha çok üçgen birleşince hepsi kalkar. Üç parçanın hiçbiri hiçbir yönde sığmayınca tur biter. Değiştirme, görev ve özel karo yok.
-- **Puan:** üçgen başına 3 (dilim başına 1), 6 ve üstü üçgende ×2. Kombo yapısı asıl oyunla aynı: aynı hamlede ek grup +5, seri başına +2 (en çok 10).
-- **Döndürmenin bedeli:** İlk halinden farklı duran parçayla yapılan hamle yarım puan verir (yukarı yuvarlanır). İlk haline ya da aynı görünen bir yöne çevrilirse tam puan. Seri etkilenmez. Döndürme her zaman açıktır, kapatma ayarı denendi ve kaldırıldı.
-  - Gösterimi: tepside ve sürüklerken "½" işareti ve sönük renk; patlamada tam puan yazısı ortadan kesilip yerine yarısı çıkar, ışık ve puan topları azalır. İlk döndürmede bir kez "Döndürünce yarım puan" yazar. İlk haline dönen parça parlar ve çan çalar.
-- **Zorluk:** Oyuncu kendi hatasıyla kaybetmeli, dayatılan parçayla değil; ama tahta da boş kalmamalı. Tur uzunluğunu ve doluluğu parça boyundan çok renkler belirler.
-  - Büyük parçalar önce iki temiz renk bloğudur, dağınık renkler sonra yavaşça gelir. Turları bitiren budur; hiç olmazsa botlar neredeyse hiç kaybetmiyor.
-  - Parçalar 10-90. hamleler arasında büyür, renkler 30-130 arasında dağılır, küçük parçaların yalnızca onda biri tek renktir. Eski ayarda (küçüklerin yarısı tek renk) tahta hep boş kalıyordu.
-  - Tepside her zaman en çok 2 üçgenlik bir parça bulunur; tur, tahta gerçekten dolunca biter.
-- Botlarla (`npx tsx scripts/sim-hizli.ts 30 usual`) tur ortancası, hamle ve puan: aceleci 58 ve 277, olağan 143 ve 1113, dikkatli 208 ve 1939. Botlar yarım puana rağmen hamlelerin %70-80'inde döndürüyor: yarım puanlık patlama patlamamaktan iyidir. Olağan botta 15-100. hamlelerin %5'inde tahtanın beşte birinden azı dolu; dikkatli botta %73'ünde.
+# Ortak
 
 ## Yol haritası
 1. **v0.1:** altıgen tahta, halkalar, sırayla açılma, puanlama, devam, değiştirme, geri bildirim efektleri.
@@ -225,10 +231,12 @@ Ada temasında kapanan bölgeler küçük birer manzaraya dönüşüyor: Orman b
 10. **v0.10:** puan karo başına değil, renk dilimi başına; büyük bölge eşiği dilim sayısıyla.
 11. **v0.11:** halka çarpanları kalktı; kare + üçgen düzeni; kayalar, ×2 hücreler ve tahta şekilleri; günlük meydan okuma; sefer (seviyeler, hedefler, güçlendirmeler); Ada temasında manzaralar; Kenney seslerine geçiş.
 12. **v0.12:** hamle önizlemesi, yerleştirme ve zincir efektleri, sayan skor, tepsi animasyonu, titreşim; uygun yer önerileri açılıp kapatılabiliyor.
-13. **v0.13 (bu sürüm):** günlük, sefer ve serbest şekil seçimi kaldırıldı; yerine 5 şekil × 3 bölümlük, hedefli ve yıldızlı tek bir yol geldi.
+13. **v0.13:** günlük, sefer ve serbest şekil seçimi kaldırıldı; yerine 5 şekil × 3 bölümlük, hedefli ve yıldızlı tek bir yol geldi.
 14. **v0.14:** yeni arayüz (karo atölyesi): mozaik harita, hedef çubuğu, boyanan karolu bölüm sonu, şekle göre zemin rengi, Gabarito yazı tipi; Kare + üçgen'in adı Kilim oldu.
+15. **v0.15 (bu sürüm):** hızlı tahta ana oyun oldu; 15 bölümlük oyun `bolumler.html` adresine taşındı.
 
 ## Ayarlanabilir değerler
+- Oyunun değerleri `src/hizli/rules.ts` dosyasının başında. Aşağıdakiler önceki oyunun.
 - `src/game.ts` dosyasının başında: `CONTINUE_VALUE`, `UNLOCK_THRESHOLD`, `BIG_AREA`, `DISCARD_COST`, `HELPER_CHANCE`, `MULTI_BONUS`, `STREAK_BONUS`, `STREAK_BONUS_MAX`, `QUEST_FALLBACK_POINTS`.
 - Görev hedefleri `src/quests.ts` dosyasında.
 - Bölümler, şekil sırası ve yıldız eşikleri `src/levels.ts` dosyasında.

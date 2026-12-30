@@ -1,4 +1,4 @@
-// Rules of the fast trial (hizli.html), without any drawing: pieces of 1-6 joined triangles can be turned and go
+// Rules of the game (index.html), without any drawing: pieces of 1-6 joined triangles can be turned and go
 // anywhere they fit by shape, and four or more joined triangles of one colour leave the board. The round ends when no piece in the tray fits.
 import { getLayout, type GridCell } from '../grid';
 import { makeRng, type Rng } from '../rng';
@@ -8,7 +8,7 @@ import { MULTI_BONUS, STREAK_BONUS, STREAK_BONUS_MAX } from '../game';
 export const BURST = 4;
 /** Groups of at least this many triangles count double. */
 export const BIG = 6;
-/** One point per slice, as in the main game. */
+/** One point per slice, as in the 15-level game. */
 export const TILE_POINTS = 3;
 const COLORS = 4;
 const RINGS = 2;

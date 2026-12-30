@@ -1,4 +1,4 @@
-// Sound of the fast trial: real instruments (marimba, hand chimes, vibraphone, harp, log drum; CC0 recordings, see
+// Sound of the game: real instruments (marimba, hand chimes, vibraphone, harp, log drum; CC0 recordings, see
 // README) played through one small room. Music and effects share a key, so every burst sounds like part of the tune.
 // Everything takes its time from the audio clock and works on an OfflineAudioContext too, for checking the mix.
 

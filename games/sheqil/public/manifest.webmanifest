@@ -1,7 +1,7 @@
 {
   "name": "Sheqil",
   "short_name": "Sheqil",
-  "description": "Karo eşleştirme bulmacası: 15 bölüm, beş karo şekli.",
+  "description": "Parçaları yerleştir, aynı renkten dört üçgeni birleştirip patlat.",
   "lang": "tr",
   "start_url": "./",
   "scope": "./",

@@ -1,4 +1,4 @@
-// Bots on the fast trial: npx tsx scripts/sim-hizli.ts [rounds] [bot]
+// Bots on the game: npx tsx scripts/sim-hizli.ts [rounds] [bot]
 // quick: looks at 6 random moves and takes the best (a hurried player). usual: at 40. careful: the best of all moves.
 // middle: how full the board is over moves 15-100, and the share of those moves with under a fifth of it taken.
 // turned: moves with a turned piece (half points). At the end: how full the board was, how big the pieces left in the tray were.
