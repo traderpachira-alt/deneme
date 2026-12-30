@@ -1,11 +1,14 @@
-// Bots on the fast trial: npx tsx scripts/sim-hizli.ts [rounds]
-// random: any move. quick: looks at 6 random moves and takes the best (a hurried player). careful: best of all moves.
+// Bots on the fast trial: npx tsx scripts/sim-hizli.ts [rounds] [bot]
+// quick: looks at 6 random moves and takes the best (a hurried player). usual: at 40. careful: the best of all moves.
+// At the end: how full the board was, how big the pieces left in the tray were.
 import { FastGame, BOARD, turned, type Piece } from '../src/hizli/rules';
 const N = Number(process.argv[2] ?? 60);
-const CAP = 400;
+const CAP = 600;
 const q = (x: number[], p: number) => x.slice().sort((a, b) => a - b)[Math.min(x.length - 1, Math.floor(p * x.length))];
-for (const [bot, looks] of [['random', 1], ['quick', 6], ['careful', Infinity]] as const) {
+for (const [bot, looks] of [['quick', 6], ['usual', 40], ['careful', Infinity]] as const) {
+  if (process.argv[3] && process.argv[3] !== bot) continue;
   const moves: number[] = [], scores: number[] = [], first: number[] = [], gaps: number[] = [], size: number[] = [], streak: number[] = [];
+  const full: number[] = [], left: number[] = [];
   let bursts = 0, total = 0, spots = 0;
   for (let i = 0; i < N; i++) {
     const g = new FastGame(`sim${i}`);
@@ -34,8 +37,9 @@ for (const [bot, looks] of [['random', 1], ['quick', 6], ['careful', Infinity]] 
       since++; total++;
       if (r.groups.length) { bursts++; gaps.push(since); since = 0; f ||= g.moves; size.push(r.groups.reduce((a, x) => a + x.keys.length, 0)); }
     }
+    full.push(g.board.size / BOARD.length); left.push(...g.tray.map((p) => p!.cells.length));
     moves.push(g.moves); scores.push(g.score); first.push(f || g.moves); streak.push(g.bestStreak);
   }
   const avg = (x: number[]) => (x.reduce((a, b) => a + b, 0) / x.length).toFixed(1);
-  console.log(`${bot.padEnd(8)} moves ${q(moves, 0.1)}/${q(moves, 0.5)}/${q(moves, 0.9)}  score ${q(scores, 0.1)}/${q(scores, 0.5)}/${q(scores, 0.9)}  first burst ${q(first, 0.5)}  bursting moves ${Math.round((bursts / total) * 100)}%  gap ${avg(gaps)}  tiles per burst ${avg(size)}  streak ${q(streak, 0.5)}  spots per piece ${(spots / total).toFixed(0)}/${BOARD.length}`);
+  console.log(`${bot.padEnd(8)} moves ${q(moves, 0.1)}/${q(moves, 0.5)}/${q(moves, 0.9)}  score ${q(scores, 0.1)}/${q(scores, 0.5)}/${q(scores, 0.9)}  bursting ${Math.round((bursts / total) * 100)}%  streak ${q(streak, 0.5)}  end: board ${Math.round(Number(avg(full.map((x) => x * 100))))}% full, pieces of ${avg(left)}  gap ${avg(gaps)}  tiles ${avg(size)}  first burst ${q(first, 0.5)}  spots ${(spots / total).toFixed(0)}`);
 }

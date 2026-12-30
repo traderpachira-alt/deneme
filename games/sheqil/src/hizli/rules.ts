@@ -12,10 +12,18 @@ export const BIG = 6;
 export const TILE_POINTS = 3;
 const COLORS = 4;
 const RINGS = 2;
-/** Share of pieces of 1 to 6 triangles at the start of a round and from move RAMP on. Turning makes room, bigger pieces take it back. */
+/** Share of pieces of 1 to 6 triangles at the start of a round (up to move HOLD) and from move HOLD + RAMP on. */
 const EASY = [2, 4, 3, 1, 0, 0];
-const HARD = [0, 0, 1, 3, 4, 3];
-const RAMP = 60;
+const HARD = [0, 1, 2, 4, 3, 1];
+const HOLD = 20;
+const RAMP = 150;
+/** Share of pieces of up to three triangles that are a single colour. */
+const PLAIN = 0.5;
+/** Between these moves pieces go from two clear blocks of colour to scattered colours. This is what ends long rounds. */
+const MIX_FROM = 60;
+const MIX_FULL = 200;
+/** The tray always holds a piece of at most this many triangles, so a round ends on a full board and not on big pieces. */
+const SMALL = 2;
 /** Up to this move a new piece is redrawn if otherwise nothing in the tray would fit. */
 const SAFE_MOVES = 15;
 
@@ -36,10 +44,10 @@ const inner = all.filter((c) => c.ring <= 1);
 /** A triangle with its point at the top has two corners below its centre. */
 const pointsUp = (c: GridCell) => c.poly.filter((p) => p.y < c.y).length === 1;
 
-/** How many cells of a piece hang together in the colour of cell i. */
-function joined(cells: GridCell[], colors: number[], i: number): number {
-  const seen = new Set([i]);
-  for (const a of seen) cells.forEach((c, j) => { if (colors[j] === colors[i] && cells[a].nb.includes(c.k)) seen.add(j); });
+/** How many of these cells hang together with the first one. */
+function joined(cells: GridCell[]): number {
+  const seen = new Set(cells.slice(0, 1));
+  for (const a of seen) for (const c of cells) if (a.nb.includes(c.k)) seen.add(c);
   return seen.size;
 }
 
@@ -65,7 +73,7 @@ export class FastGame {
   constructor(seed: string) {
     this.rng = makeRng(`hizli:${seed}`);
     this.open();
-    this.tray = this.tray.map(() => this.draw());
+    for (let i = 0; i < this.tray.length; i++) this.tray[i] = this.draw();
   }
 
   /** A round opens with a small random shape in the middle. */
@@ -82,9 +90,14 @@ export class FastGame {
     }
   }
 
-  private randomPiece(): Piece {
-    const t = Math.min(1, this.moves / RAMP);
-    const share = EASY.map((e, i) => e + (HARD[i] - e) * t);
+  /** How far the round is between two moves, 0-1. */
+  private late(from: number, to: number): number {
+    return Math.max(0, Math.min(1, (this.moves - from) / (to - from)));
+  }
+
+  private randomPiece(most = EASY.length): Piece {
+    const t = this.late(HOLD, HOLD + RAMP);
+    const share = EASY.map((e, i) => (i < most ? e + (HARD[i] - e) * t + 0.01 : 0));
     let x = this.rng() * share.reduce((a, b) => a + b, 0);
     let size = 1;
     while (size < share.length && (x -= share[size - 1]) > 0) size++;
@@ -97,9 +110,8 @@ export class FastGame {
     }
     const c1 = Math.floor(this.rng() * COLORS);
     const c2 = (c1 + 1 + Math.floor(this.rng() * (COLORS - 1))) % COLORS;
-    const colors = cells.map(() => (this.rng() < 0.6 ? c1 : c2));
-    // a piece must not burst on its own
-    for (let i = 0; i < size && size >= BURST; i++) if (joined(cells, colors, i) >= BURST) colors[i] = colors[i] === c1 ? c2 : c1;
+    const part = this.rng() < this.late(MIX_FROM, MIX_FULL) ? this.scatter(cells) : this.halves(cells);
+    const colors = cells.map((c) => (part.has(c) ? c1 : c2));
     return {
       id: ++this.ids,
       up: pointsUp(first),
@@ -107,10 +119,39 @@ export class FastGame {
     };
   }
 
+  /**
+   * The cells of a piece's first colour. Both colours hang together and neither can burst on its own, so a big piece
+   * is two clear blocks and not a patchwork.
+   */
+  private halves(cells: GridCell[]): Set<GridCell> {
+    const n = cells.length;
+    const whole = n < BURST && this.rng() < PLAIN;
+    const share = whole ? n : n <= 3 ? n - 1 : Math.min(BURST - 1, Math.ceil(n / 2) + (n === 4 && this.rng() < 0.5 ? 1 : 0));
+    let best = new Set(cells.slice(0, share));
+    for (let i = 0; i < 12; i++) {
+      const part = new Set([cells[Math.floor(this.rng() * n)]]);
+      for (const a of part) for (const c of cells) if (part.size < share && a.nb.includes(c.k)) part.add(c);
+      best = part;
+      const rest = cells.filter((c) => !part.has(c));
+      if (part.size === share && joined(rest) === rest.length) break;
+    }
+    return best;
+  }
+
+  /** Any split of the cells in which neither colour can burst on its own. */
+  private scatter(cells: GridCell[]): Set<GridCell> {
+    const calm = (x: GridCell[]) => x.every((c) => joined([c, ...x]) < BURST);
+    for (;;) {
+      const part = cells.filter(() => this.rng() < 0.5);
+      if (calm(part) && calm(cells.filter((c) => !part.includes(c)))) return new Set(part);
+    }
+  }
+
   private draw(): Piece {
-    let p = this.randomPiece();
+    const most = this.tray.some((q) => q && q.cells.length <= SMALL) ? undefined : SMALL;
+    let p = this.randomPiece(most);
     if (this.moves < SAFE_MOVES && !this.tray.some((q) => q && this.fits(q))) {
-      for (let i = 0; i < 60 && !this.fits(p); i++) p = this.randomPiece();
+      for (let i = 0; i < 60 && !this.fits(p); i++) p = this.randomPiece(most);
     }
     return p;
   }
