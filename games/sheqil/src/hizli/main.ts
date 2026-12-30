@@ -7,7 +7,9 @@ import { Effects, type Pt } from './effects';
 import { BOARD, BURST, FastGame, cellAt, type Outcome, type Piece, type Spot } from './rules';
 
 const $ = <T extends HTMLElement>(s: string) => document.querySelector<T>(s)!;
-const BEST_KEY = 'sheqil.hizli.best2'; // 2: scores with turning are not comparable with the ones before
+/** Turning pieces can be switched off in the menu. The two ways to play differ in difficulty, so each has its own record. */
+let turning = localStorage.getItem('sheqil.hizli.fixed') !== '1';
+const bestKey = () => (turning ? 'sheqil.hizli.best3' : 'sheqil.hizli.best.fixed'); // 3: rounds got shorter again
 const HELP_KEY = 'sheqil.hizli.help2'; // 2: pieces can be turned
 
 const stage = $('#stage');
@@ -19,7 +21,7 @@ const dragCanvas = dragEl.querySelector('canvas')!;
 const modal = $('#modal');
 
 let game: FastGame;
-let best = Number(localStorage.getItem(BEST_KEY)) || 0;
+let best = Number(localStorage.getItem(bestKey())) || 0;
 let bestAtStart = best;
 let startedAt = 0;
 let ended = false;
@@ -190,6 +192,7 @@ function drawTray(): void {
     const m = pieceTris(p);
     // one scale for all pieces, unless one is too long for its slot
     drawPiece(c, p, w, h, Math.min(w / 5, w / m.w, h / m.h));
+    el.setAttribute('aria-label', `Parça ${i + 1}${turning ? ', döndürmek için dokun' : ''}`);
     el.classList.toggle('nofit', !game.fits(p));
     // it only fits after a turn: say so
     el.classList.toggle('turnme', !game.fitsNow(p) && game.fits(p));
@@ -524,7 +527,7 @@ function hud(burst = false): void {
 
 function start(seed = randomSeed()): void {
   clearTimeout(endTimer);
-  game = new FastGame(seed);
+  game = new FastGame(seed, turning);
   ended = false;
   bestAtStart = best;
   startedAt = 0;
@@ -550,7 +553,7 @@ function finish(): void {
   const secs = Math.round((performance.now() - startedAt) / 1000);
   if (record) {
     best = game.score;
-    localStorage.setItem(BEST_KEY, String(best));
+    localStorage.setItem(bestKey(), String(best));
   }
   fading = performance.now() + 350;
   redraw();
@@ -589,16 +592,23 @@ const hide = () => { modal.hidden = true; };
 
 function help(): void {
   show(
-    `<h2>Nasıl oynanır</h2><ul><li>Parçayı sürükle, sığdığı herhangi bir yere bırak. Renklerin uyması gerekmez.</li><li>Döndürmek için parçaya <b>dokun</b>.</li><li>Aynı renkten <b>${BURST} üçgen</b> birleşince patlar ve yerleri açılır.</li><li>Art arda patlatırsan serin büyür, her patlama daha çok puan verir.</li><li>Hiçbir parça sığmayınca tur biter.</li></ul>`,
+    `<h2>Nasıl oynanır</h2><ul><li>Parçayı sürükle, sığdığı herhangi bir yere bırak. Renklerin uyması gerekmez.</li>${turning ? '<li>Döndürmek için parçaya <b>dokun</b>.</li>' : ''}<li>Aynı renkten <b>${BURST} üçgen</b> birleşince patlar ve yerleri açılır.</li><li>Art arda patlatırsan serin büyür, her patlama daha çok puan verir.</li><li>Hiçbir parça sığmayınca tur biter.</li></ul>`,
     [['Başla', () => { localStorage.setItem(HELP_KEY, '1'); hide(); }, true]],
   );
 }
 
+function setTurning(on: boolean): void {
+  turning = on;
+  localStorage.setItem('sheqil.hizli.fixed', on ? '0' : '1');
+  best = Number(localStorage.getItem(bestKey())) || 0;
+}
+
 function menu(): void {
   if (ended) return;
-  show('<h2>Hızlı tahta</h2><p class="muted">Sheqil denemesi</p>', [
+  show(`<h2>Hızlı tahta</h2><p class="muted">Döndürme ${turning ? 'açık' : 'kapalı'}. Değiştirirsen yeni tur başlar.</p>`, [
     ['Devam et', hide, true],
     ['Baştan başla', () => start()],
+    [turning ? 'Döndürmeyi kapat' : 'Döndürmeyi aç', () => { setTurning(!turning); start(); }],
     [sound.isMuted() ? 'Sesi aç' : 'Sesi kapat', () => { sound.toggle(); menu(); }],
     [sound.hasMusic() ? 'Müziği kapat' : 'Müziği aç', () => { sound.toggleMusic(); menu(); }],
     ['Nasıl oynanır', help],
@@ -643,7 +653,7 @@ function nearest(p: Piece, spots: Spot[], px: number, py: number, reach: number)
 
 /** Turn a piece one step, in the tray or in the air. */
 function turn(slot: number): void {
-  if (ended || !game.tray[slot]) return;
+  if (!turning || ended || !game.tray[slot]) return;
   const p = game.turn(slot);
   sound.turn(turns[slot]++);
   buzz(5);

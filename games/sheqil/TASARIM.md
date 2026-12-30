@@ -197,21 +197,13 @@ Ada temasında kapanan bölgeler küçük birer manzaraya dönüşüyor: Orman b
 - **Yavaşlığın nedeni üçgen değil, iki kural:** her hamlede tek karo konması ve renk eşleme zorunluluğu. Simülasyonda aynı kurallarla kare de hızlanmadı (patlayan hamle karede %12, üçgende %40-50). Parçalı kuralda üçgen kareden daha gergin: parçalar yukarı ya da aşağı baktığı için sığacak yer daha az.
 - **Kural:** 1-6 üçgenlik, en çok iki renkli parçalar sığdığı her yere konur, renk engeli yok. Parçaya dokununca 60° döner; sürüklerken ikinci parmak, sağ tuş, tekerlek ya da R döndürür. Yalnızca döndürülünce sığan parçanın köşesinde dönme işareti çıkar. Aynı renkten 4 ya da daha çok üçgen birleşince hepsi kalkar. Üç parçanın hiçbiri hiçbir yönde sığmayınca tur biter. Değiştirme, görev ve özel karo yok.
 - **Puan:** üçgen başına 3 (dilim başına 1), 6 ve üstü üçgende ×2. Kombo yapısı asıl oyunla aynı: aynı hamlede ek grup +5, seri başına +2 (en çok 10).
-- **Zorluk:** Oyuncu kendi hatasıyla kaybetmeli, dayatılan parçayla değil. Bu yüzden:
-  - Büyük parçalar iki temiz renk bloğudur. Renklerin dağınık gelmesi 60. hamleden sonra yavaşça başlar (100-150 arası yaklaşık %19) ve uzun turları bitiren asıl şeydir. Dağınıklık hiç olmazsa botlar neredeyse hiç kaybetmiyor.
-  - İlk 20 hamle kolay, sonraki 150 hamlede parçalar yavaşça büyür; 6 üçgenlik parça hep nadirdir.
-  - Tepside her zaman en çok 2 üçgenlik bir parça bulunur. Böylece tur, tahta gerçekten dolunca biter (sonda doluluk %72'den %87'ye çıktı).
-- **Tek tahta, tek rekor:** Üstteki çubuk rekora olan mesafeyi gösterir. Tur bitince tek düğmeyle yenisi başlar.
-- **Efektler** (`src/hizli/effects.ts`): yalnızca görüntü ve ses; hamleyi bekletmez, puana dokunmaz.
-  - Sürüklerken: patlayacak grup nabız gibi parlar. Patlamaya bir üçgen kalan grubun üstünden bir kez ışık geçer.
-  - Koyunca: parça yukarıdan iner, hafif basılır, komşular dalgalanır.
-  - Patlayınca: 70 ms beyaz duruş, sonra üçgenler bırakılan yerden dışa doğru sırayla kırılır; ışık halkası, komşularda dalga, skora uçan ışıklar, sayarak artan skor.
-  - Seri sürerken tahtanın çerçevesi altın rengi yanar, seri uzadıkça güçlenir, bozulunca söner.
-  - Övgü sözü patlamaların yaklaşık %30'unda çıkar (Güzel, Harika, Muhteşem, İnanılmaz); ışın ve sarsıntı Harika ve üstünde. Konfeti yalnızca rekor kırılınca ve tahta tamamen boşalınca.
-  - **Ses** (`src/hizli/sound.ts`): gerçek enstrüman kayıtları (marimba, el çanı, vibrafon, arp, kütük davul), ortak bir oda yankısı. Müzik ve efektler aynı tonda (do majör pentatonik), her patlama ezgiye uyar; seride her patlama gamda bir basamak yukarıdan başlar. Parçayı almak ve sürüklemek sessiz.
-  - Müzik kayıt değil, sekiz akor üstüne canlı kurulan eşlik; ezgi dört ölçüde bir değişir. Seri uzadıkça ritim ve çan katılır, patlamada kısa süre geri çekilir, tur bitince boğuklaşır. Patlamalardan yaklaşık 10 dB kısık. Menüden ayrıca kapanır.
-  - Cihazda "hareketi azalt" açıksa parçacık, sarsıntı ve dalga yok. Titreşim yalnızca Android'de var, iOS web sayfalarına izin vermiyor.
-- Botlarla (`npx tsx scripts/sim-hizli.ts 40`, tek bot için sona `quick`, `usual` ya da `careful`) tur ortancası: aceleci 117 hamle ve 994 puan, olağan 224 ve 2894, dikkatli 361 ve 5295.
+- **Döndürme ayarı:** Menüden açılıp kapanır, değişince yeni tur başlar. İki modun zorluğu farklı olduğu için rekorları ayrıdır.
+- **Zorluk** (`rules.ts` içinde `TURNING` ve `FIXED`): Oyuncu kendi hatasıyla kaybetmeli, dayatılan parçayla değil; ama tahta da boş kalmamalı. Tur uzunluğunu ve doluluğu parça boyundan çok renkler belirler.
+  - Büyük parçalar önce iki temiz renk bloğudur, dağınık renkler sonra yavaşça gelir. Turları bitiren budur; hiç olmazsa botlar neredeyse hiç kaybetmiyor.
+  - Döndürme açık: parçalar 10-90. hamleler arasında büyür, renkler 30-130 arasında dağılır, küçük parçaların yalnızca onda biri tek renktir. Eski ayarda (küçüklerin yarısı tek renk) tahta hep boş kalıyordu.
+  - Döndürme kapalı: daha az yer sığdığı için her şey daha yavaş; büyüme 20-170, dağılma 60-200, küçüklerin yarısı tek renk.
+  - Tepside her zaman en çok 2 üçgenlik bir parça bulunur; tur, tahta gerçekten dolunca biter.
+- Botlarla (`npx tsx scripts/sim-hizli.ts 30 usual`, döndürmesiz için sona `fixed`) tur ortancası, hamle ve puan. Döndürme açık: aceleci 57 ve 418, olağan 136 ve 1730, dikkatli 296 ve 4627. Kapalı: 56 ve 341, 114 ve 1005, 128 ve 1254. Olağan botta 15-100. hamlelerde tahtanın beşte birinden azının dolu olduğu hamleler %34'ten %6'ya indi; dikkatli botta hâlâ %76.
 
 ## Yol haritası
 1. **v0.1:** altıgen tahta, halkalar, sırayla açılma, puanlama, devam, değiştirme, geri bildirim efektleri.

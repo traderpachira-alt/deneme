@@ -12,16 +12,18 @@ export const BIG = 6;
 export const TILE_POINTS = 3;
 const COLORS = 4;
 const RINGS = 2;
-/** Share of pieces of 1 to 6 triangles at the start of a round (up to move HOLD) and from move HOLD + RAMP on. */
-const EASY = [2, 4, 3, 1, 0, 0];
-const HARD = [0, 1, 2, 4, 3, 1];
-const HOLD = 20;
-const RAMP = 150;
-/** Share of pieces of up to three triangles that are a single colour. */
-const PLAIN = 0.5;
-/** Between these moves pieces go from two clear blocks of colour to scattered colours. This is what ends long rounds. */
-const MIX_FROM = 60;
-const MIX_FULL = 200;
+/** How a round gets harder. Colours decide it far more than sizes: clear blocks burst easily, scattered ones rarely. */
+interface Pace {
+  /** Share of pieces of 1 to 6 triangles up to move `hold`, and from move `hold + ramp` on. */
+  easy: number[]; hard: number[]; hold: number; ramp: number;
+  /** Share of pieces of up to three triangles that are a single colour. */
+  plain: number;
+  /** Between these moves pieces go from two clear blocks of colour to scattered colours. This is what ends rounds. */
+  mix: [number, number];
+}
+const TURNING: Pace = { easy: [1, 3, 4, 2, 0, 0], hard: [0, 1, 2, 4, 3, 1], hold: 10, ramp: 80, plain: 0.1, mix: [30, 130] };
+/** Without turning far fewer places fit, so everything comes more slowly. */
+const FIXED: Pace = { easy: [2, 4, 3, 1, 0, 0], hard: [0, 1, 2, 4, 3, 1], hold: 20, ramp: 150, plain: 0.5, mix: [60, 200] };
 /** The tray always holds a piece of at most this many triangles, so a round ends on a full board and not on big pieces. */
 const SMALL = 2;
 /** Up to this move a new piece is redrawn if otherwise nothing in the tray would fit. */
@@ -69,8 +71,11 @@ export class FastGame {
   bestStreak = 0;
   burstTiles = 0;
   private ids = 0;
+  private pace: Pace;
 
-  constructor(seed: string) {
+  /** turning: may the player turn pieces? */
+  constructor(seed: string, readonly turning = true) {
+    this.pace = turning ? TURNING : FIXED;
     this.rng = makeRng(`hizli:${seed}`);
     this.open();
     for (let i = 0; i < this.tray.length; i++) this.tray[i] = this.draw();
@@ -95,9 +100,10 @@ export class FastGame {
     return Math.max(0, Math.min(1, (this.moves - from) / (to - from)));
   }
 
-  private randomPiece(most = EASY.length): Piece {
-    const t = this.late(HOLD, HOLD + RAMP);
-    const share = EASY.map((e, i) => (i < most ? e + (HARD[i] - e) * t + 0.01 : 0));
+  private randomPiece(most = 6): Piece {
+    const { easy, hard, hold, ramp, mix } = this.pace;
+    const t = this.late(hold, hold + ramp);
+    const share = easy.map((e, i) => (i < most ? e + (hard[i] - e) * t + 0.01 : 0));
     let x = this.rng() * share.reduce((a, b) => a + b, 0);
     let size = 1;
     while (size < share.length && (x -= share[size - 1]) > 0) size++;
@@ -110,7 +116,7 @@ export class FastGame {
     }
     const c1 = Math.floor(this.rng() * COLORS);
     const c2 = (c1 + 1 + Math.floor(this.rng() * (COLORS - 1))) % COLORS;
-    const part = this.rng() < this.late(MIX_FROM, MIX_FULL) ? this.scatter(cells) : this.halves(cells);
+    const part = this.rng() < this.late(...mix) ? this.scatter(cells) : this.halves(cells);
     const colors = cells.map((c) => (part.has(c) ? c1 : c2));
     return {
       id: ++this.ids,
@@ -125,7 +131,7 @@ export class FastGame {
    */
   private halves(cells: GridCell[]): Set<GridCell> {
     const n = cells.length;
-    const whole = n < BURST && this.rng() < PLAIN;
+    const whole = n < BURST && this.rng() < this.pace.plain;
     const share = whole ? n : n <= 3 ? n - 1 : Math.min(BURST - 1, Math.ceil(n / 2) + (n === 4 && this.rng() < 0.5 ? 1 : 0));
     let best = new Set(cells.slice(0, share));
     for (let i = 0; i < 12; i++) {
@@ -177,8 +183,9 @@ export class FastGame {
     return this.spots(p).length > 0;
   }
 
-  /** Does it fit in any of its six directions? */
+  /** Does it fit in any direction the player can turn it to? */
   fits(p: Piece): boolean {
+    if (!this.turning) return this.fitsNow(p);
     let q = p;
     for (let i = 0; i < 6; i++, q = turned(q)) if (this.fitsNow(q)) return true;
     return false;
