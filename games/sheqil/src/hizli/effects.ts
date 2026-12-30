@@ -1,6 +1,6 @@
 // Light, particles and moving text of the game. Everything here is only drawn: effects never hold up the next
 // move and never change the score. Positions are CSS px on the board canvas, times are performance.now().
-import { COLORS } from '../tiles';
+import { COLORS } from './colors';
 import { GOLD, PAPER, palette } from '../palette';
 
 export interface Pt { x: number; y: number }

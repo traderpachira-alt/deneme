@@ -4,8 +4,9 @@ import { drawPiece, paint, pieceTris, sizeCanvas, trace, triOf, type Map2, type 
 import { GOLD, PAPER, palette, usePalette } from '../palette';
 import { randomSeed } from '../rng';
 import { Effects, type Pt } from './effects';
+import { COLORS, FIFTH } from './colors';
 import { $, button, closeSheet, helpBody, ICON, openSheet, sheetOpen, sureButton, tools } from './ui';
-import { BIG, BOARD, BURST, FastGame, cellAt, isTurned, TILE_POINTS, type Outcome, type Piece, type Spot } from './rules';
+import { BIG, BOARD, FIFTH_AT, BURST, FastGame, cellAt, isTurned, TILE_POINTS, type Outcome, type Piece, type Spot } from './rules';
 
 const BEST_KEY = 'sheqil.hizli.best4'; // 4: turned pieces score half
 const HELP_KEY = 'sheqil.hizli.help3'; // 3: turned pieces score half
@@ -324,6 +325,7 @@ function commit(slot: number, spot: Spot): void {
     if (!demo) fx.text({ ...px, text: `+${out.half && move ? whole : g.points}`, half: out.half && move ? `+${g.points}` : undefined, from: now + (move ? HOLD : 0), size: g.points >= 36 ? 42 : 30, life: out.half ? 1150 : 800, color: PAPER, rise: move ? 30 : 1 });
   }
   if (tiles && !demo) {
+    const joined = game.fifthFrom === game.moves;
     const level = praise(tiles, out.groups.length, game.streak);
     const beat = bestAtStart > 0 && !hadRecord && game.score > bestAtStart;
     const clean = !game.board.size;
@@ -333,8 +335,13 @@ function commit(slot: number, spot: Spot): void {
       fx.addRays(X(drop.x), Y(drop.y), unit * (7 + level * 1.5), GOLD, now + HOLD);
       fx.shake(Math.min(6, 1 + level * 1.2), now + HOLD);
     }
-    const word = beat ? 'Yeni rekor!' : clean ? 'Tertemiz!' : level ? PRAISE[level - 1] : '';
-    if (word) fx.headline({ ...boardTop, text: word, from: now + HOLD + 60, size: beat || level > 2 ? 46 : 38, life: beat ? 1500 : 950, color: beat || clean || level > 1 ? GOLD : PAPER });
+    const word = joined ? 'Yeni renk!' : beat ? 'Yeni rekor!' : clean ? 'Tertemiz!' : level ? PRAISE[level - 1] : '';
+    if (word) fx.headline({ ...boardTop, text: word, from: now + HOLD + 60, size: joined || beat || level > 2 ? 46 : 38, life: joined || beat ? 1500 : 950, color: joined ? COLORS[FIFTH].base : beat || clean || level > 1 ? GOLD : PAPER });
+    if (joined) {
+      if (move) fx.addRays(X(0), Y(0), unit * 13, COLORS[FIFTH].light, now + HOLD);
+      sound.whole();
+      replay(slotEls[slot], 'fresh');
+    }
     if (beat || clean) {
       if (move) fx.confetti(canvas.clientWidth, unit, now + 150);
       sound.celebrate();
@@ -349,6 +356,7 @@ function commit(slot: number, spot: Spot): void {
   drawTray();
   const el = slotEls[slot];
   el.classList.remove('arrive', 'whole');
+  if (game.fifthFrom !== game.moves) el.classList.remove('fresh');
   void el.offsetWidth;
   el.classList.add('arrive');
   redraw();
@@ -475,7 +483,7 @@ function runUp(el: HTMLElement, to: number): void {
 
 function help(then: () => void, label = 'Tamam'): void {
   const done = () => { localStorage.setItem(HELP_KEY, '1'); closeSheet(); then(); };
-  openSheet('help', ['<h2>Nasıl oynanır</h2>', helpBody(), '<p class="help-end">Hiçbir parça sığmayınca tur biter.</p>'], [button(label, '', done, 'primary')], done);
+  openSheet('help', ['<h2>Nasıl oynanır</h2>', helpBody(), `<p class="help-end">${FIFTH_AT} puanda yeni bir renk katılır. Hiçbir parça sığmayınca tur biter.</p>`], [button(label, '', done, 'primary')], done);
 }
 
 function pause(): void {

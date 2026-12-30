@@ -96,6 +96,10 @@ svg { stroke-linecap: round; stroke-linejoin: round; }
 .slot.whole canvas { animation: whole 0.45s ease-out; }
 @keyframes whole { 30% { filter: brightness(1.5) drop-shadow(0 0 10px var(--gold)); } }
 
+/* the piece that brings the new colour */
+.slot.fresh::after { content: ''; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 3px #b88fea, 0 0 22px #b88fea; animation: fresh 1.8s ease-out forwards; pointer-events: none; }
+@keyframes fresh { 0%, 60% { opacity: 1; } 100% { opacity: 0; } }
+
 /* ================= Sheets ================= */
 #modal { background: rgba(5, 11, 18, 0.62); animation: appear 0.18s ease-out; }
 #modal.over { background: rgba(5, 11, 18, 0.35); }

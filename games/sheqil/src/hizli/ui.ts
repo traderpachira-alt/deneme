@@ -170,8 +170,8 @@ export function helpBody(): HTMLElement {
   const lines = [
     ['Yerleştir', 'Sürükle, sığdığı yere bırak. Renk uyması gerekmez.'],
     ['Patlat', 'Aynı renkten 4 üçgen birleşince patlar, yer açılır.'],
-    ['Döndür', 'Parçaya dokun, dönsün. Dönen parça yarım puan verir.'],
-    ['Seri yap', 'Art arda patlat, her patlama daha çok puan getirsin.'],
+    ['Döndür', 'Dokun, dönsün. Dönen parça yarım puan verir.'],
+    ['Seri yap', 'Art arda patlat, puanın büyüsün.'],
   ];
   lines.forEach(([name, text], i) => {
     const step = document.createElement('div');

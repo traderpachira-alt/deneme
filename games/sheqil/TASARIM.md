@@ -1,4 +1,4 @@
-# Sheqil: tasarım dokümanı (v0.16)
+# Sheqil: tasarım dokümanı (v0.17)
 
 Tessel'in karo eşleştirme fikrinden esinlenen ama kodu sıfırdan yazılmış bir bulmaca oyunu.
 Tessel'den kod, görsel ya da isim alınmadı.
@@ -20,9 +20,10 @@ Bir deneme olarak başladı, v0.15'te ana oyun oldu.
   - Müzik kayıt değil, sekiz akor üstüne canlı kurulan eşlik. Seri uzadıkça ritim katılır, patlamada kısa süre geri çekilir, giriş ekranında ve tur bitince boğuklaşır. Patlamalardan yaklaşık 13 dB kısık (`MUSIC`).
 - **Zorluk:** Oyuncu kendi hatasıyla kaybetmeli, dayatılan parçayla değil; ama tahta da boş kalmamalı. Tur uzunluğunu ve doluluğu parça boyundan çok renkler belirler.
   - Büyük parçalar önce iki temiz renk bloğudur, dağınık renkler sonra yavaşça gelir. Turları bitiren budur; hiç olmazsa botlar neredeyse hiç kaybetmiyor.
-  - Parçalar 10-90. hamleler arasında büyür, renkler 30-130 arasında dağılır, küçük parçaların yalnızca onda biri tek renktir. Eski ayarda (küçüklerin yarısı tek renk) tahta hep boş kalıyordu.
+  - Parçalar 10-90. hamleler arasında büyür, renkler 15-80 arasında dağılır. Tek üçgen dışında tek renkli parça yoktur.
+  - **Beşinci renk:** Tur dört renkle başlar, 400 puanda leylak katılır (`FIFTH_AT`). "Yeni renk!" yazısı çıkar, onu getiren parça tepside parlar ve leylağı mutlaka taşır. Payı diğerlerinin dörtte birinden başlar, 80 hamlede eşitlenir. Leylak ölçülerek seçildi: üç yaygın renk körlüğünde de diğer dörtten ayrı kalır (`src/hizli/colors.ts`).
   - Tepside her zaman en çok 2 üçgenlik bir parça bulunur; tur, tahta gerçekten dolunca biter.
-- Botlarla (`npx tsx scripts/sim-hizli.ts 30 usual`) tur ortancası, hamle ve puan: aceleci 58 ve 277, olağan 143 ve 1113, dikkatli 208 ve 1939. Botlar yarım puana rağmen hamlelerin %70-80'inde döndürüyor: yarım puanlık patlama patlamamaktan iyidir. Olağan botta 15-100. hamlelerin %5'inde tahtanın beşte birinden azı dolu; dikkatli botta %73'ünde.
+- Botlarla (`npx tsx scripts/sim-hizli.ts 30 usual`) tur ortancası, hamle ve puan: aceleci 41 ve 147, olağan 88 ve 539, dikkatli 112 ve 761 (v0.16'da olağan 145 ve 1145). Botlar yarım puana rağmen hamlelerin %70-80'inde döndürüyor: yarım puanlık patlama patlamamaktan iyidir. Olağan botta 15-100. hamlelerin %2'sinde tahtanın beşte birinden azı dolu; dikkatli botta %43'ünde.
 
 # Önceki oyun: 15 bölüm (`bolumler.html`)
 Buradan "Yol haritası"na kadar olan bölümler önceki oyunu anlatır. Duruyor ama geliştirilmiyor.
@@ -241,7 +242,8 @@ Ada temasında kapanan bölgeler küçük birer manzaraya dönüşüyor: Orman b
 13. **v0.13:** günlük, sefer ve serbest şekil seçimi kaldırıldı; yerine 5 şekil × 3 bölümlük, hedefli ve yıldızlı tek bir yol geldi.
 14. **v0.14:** yeni arayüz (karo atölyesi): mozaik harita, hedef çubuğu, boyanan karolu bölüm sonu, şekle göre zemin rengi, Gabarito yazı tipi; Kare + üçgen'in adı Kilim oldu.
 15. **v0.15:** hızlı tahta ana oyun oldu; 15 bölümlük oyun `bolumler.html` adresine taşındı.
-16. **v0.16 (bu sürüm):** giriş ekranı, yeni skor alanı, duraklatma, resimli yardım ve tur sonu kartı; müzik %30 kısıldı.
+16. **v0.16:** giriş ekranı, yeni skor alanı, duraklatma, resimli yardım ve tur sonu kartı; müzik %30 kısıldı.
+17. **v0.17 (bu sürüm):** daha zor: 400 puanda beşinci renk katılıyor, tek renkli küçük parçalar kalktı, karışık renkler daha erken geliyor. Rekorlar duruyor.
 
 ## Ayarlanabilir değerler
 - Oyunun değerleri `src/hizli/rules.ts` dosyasının başında. Aşağıdakiler önceki oyunun.

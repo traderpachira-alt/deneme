@@ -1,5 +1,6 @@
 // Rules of the game (index.html), without any drawing: pieces of 1-6 joined triangles can be turned and go
 // anywhere they fit by shape, and four or more joined triangles of one colour leave the board. The round ends when no piece in the tray fits.
+import { FIFTH } from './colors';
 import { getLayout, type GridCell } from '../grid';
 import { makeRng, type Rng } from '../rng';
 import { MULTI_BONUS, STREAK_BONUS, STREAK_BONUS_MAX } from '../game';
@@ -10,7 +11,12 @@ export const BURST = 4;
 export const BIG = 6;
 /** One point per slice, as in the 15-level game. */
 export const TILE_POINTS = 3;
-const COLORS = 4;
+/** Colours at the start. */
+const COLORS = FIFTH;
+/** From this score on a fifth colour joins the round. It starts at FIFTH_START of a full share and reaches it in FIFTH_RAMP moves. */
+export const FIFTH_AT = 400;
+const FIFTH_START = 0.25;
+const FIFTH_RAMP = 80;
 const RINGS = 2;
 /** Share of pieces of 1 to 6 triangles up to move HOLD, and from move HOLD + RAMP on. */
 const EASY = [1, 3, 4, 2, 0, 0];
@@ -18,10 +24,10 @@ const HARD = [0, 1, 2, 4, 3, 1];
 const HOLD = 10;
 const RAMP = 80;
 /** Share of pieces of up to three triangles that are a single colour. More of these empties the board quickly. */
-const PLAIN = 0.1;
+const PLAIN = 0;
 /** Between these moves pieces go from two clear blocks of colour to scattered colours. This is what ends rounds. */
-const MIX_FROM = 30;
-const MIX_FULL = 130;
+const MIX_FROM = 15;
+const MIX_FULL = 80;
 /** The tray always holds a piece of at most this many triangles, so a round ends on a full board and not on big pieces. */
 const SMALL = 2;
 /** Up to this move a new piece is redrawn if otherwise nothing in the tray would fit. */
@@ -81,6 +87,8 @@ export class FastGame {
   streak = 0;
   bestStreak = 0;
   burstTiles = 0;
+  /** The move at which the fifth colour joined; -1 before that. */
+  fifthFrom = -1;
   private ids = 0;
 
   constructor(seed: string) {
@@ -121,8 +129,12 @@ export class FastGame {
       const c = k ? layout.cells.get(k) : undefined;
       if (c && !cells.includes(c)) cells.push(c);
     }
-    const c1 = Math.floor(this.rng() * COLORS);
-    const c2 = (c1 + 1 + Math.floor(this.rng() * (COLORS - 1))) % COLORS;
+    const fifth = this.fifthFrom < 0 ? 0 : FIFTH_START + (1 - FIFTH_START) * this.late(this.fifthFrom, this.fifthFrom + FIFTH_RAMP);
+    const pick = () => Math.floor(this.rng() * (COLORS + fifth));
+    // the piece that comes with the news shows the new colour
+    const c1 = this.fifthFrom === this.moves ? FIFTH : pick();
+    let c2 = pick();
+    while (c2 === c1) c2 = pick();
     const part = this.rng() < this.late(MIX_FROM, MIX_FULL) ? this.scatter(cells) : this.halves(cells);
     const colors = cells.map((c) => (part.has(c) ? c1 : c2));
     const placed = cells.map((c, i) => ({ dx: c.x - first.x, dy: c.y - first.y, color: colors[i] }));
@@ -148,12 +160,13 @@ export class FastGame {
     return best;
   }
 
-  /** Any split of the cells in which neither colour can burst on its own. */
+  /** Any split of the cells into two colours in which neither can burst on its own. */
   private scatter(cells: GridCell[]): Set<GridCell> {
+    if (cells.length < 2) return new Set(cells);
     const calm = (x: GridCell[]) => x.every((c) => joined([c, ...x]) < BURST);
     for (;;) {
       const part = cells.filter(() => this.rng() < 0.5);
-      if (calm(part) && calm(cells.filter((c) => !part.includes(c)))) return new Set(part);
+      if (part.length && part.length < cells.length && calm(part) && calm(cells.filter((c) => !part.includes(c)))) return new Set(part);
     }
   }
 
@@ -241,6 +254,7 @@ export class FastGame {
     this.bestStreak = Math.max(this.bestStreak, this.streak);
     this.score += out.points;
     this.moves++;
+    if (this.fifthFrom < 0 && this.score >= FIFTH_AT) this.fifthFrom = this.moves;
     this.tray[slot] = null;
     this.tray[slot] = this.draw();
     return out;
