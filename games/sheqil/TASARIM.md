@@ -197,13 +197,13 @@ Ada temasında kapanan bölgeler küçük birer manzaraya dönüşüyor: Orman b
 - **Yavaşlığın nedeni üçgen değil, iki kural:** her hamlede tek karo konması ve renk eşleme zorunluluğu. Simülasyonda aynı kurallarla kare de hızlanmadı (patlayan hamle karede %12, üçgende %40-50). Parçalı kuralda üçgen kareden daha gergin: parçalar yukarı ya da aşağı baktığı için sığacak yer daha az.
 - **Kural:** 1-6 üçgenlik, en çok iki renkli parçalar sığdığı her yere konur, renk engeli yok. Parçaya dokununca 60° döner; sürüklerken ikinci parmak, sağ tuş, tekerlek ya da R döndürür. Yalnızca döndürülünce sığan parçanın köşesinde dönme işareti çıkar. Aynı renkten 4 ya da daha çok üçgen birleşince hepsi kalkar. Üç parçanın hiçbiri hiçbir yönde sığmayınca tur biter. Değiştirme, görev ve özel karo yok.
 - **Puan:** üçgen başına 3 (dilim başına 1), 6 ve üstü üçgende ×2. Kombo yapısı asıl oyunla aynı: aynı hamlede ek grup +5, seri başına +2 (en çok 10).
-- **Döndürme ayarı:** Menüden açılıp kapanır, değişince yeni tur başlar. İki modun zorluğu farklı olduğu için rekorları ayrıdır.
-- **Zorluk** (`rules.ts` içinde `TURNING` ve `FIXED`): Oyuncu kendi hatasıyla kaybetmeli, dayatılan parçayla değil; ama tahta da boş kalmamalı. Tur uzunluğunu ve doluluğu parça boyundan çok renkler belirler.
+- **Döndürmenin bedeli:** İlk halinden farklı duran parçayla yapılan hamle yarım puan verir (yukarı yuvarlanır). İlk haline ya da aynı görünen bir yöne çevrilirse tam puan. Seri etkilenmez. Döndürme her zaman açıktır, kapatma ayarı denendi ve kaldırıldı.
+  - Gösterimi: tepside ve sürüklerken "½" işareti ve sönük renk; patlamada tam puan yazısı ortadan kesilip yerine yarısı çıkar, ışık ve puan topları azalır. İlk döndürmede bir kez "Döndürünce yarım puan" yazar. İlk haline dönen parça parlar ve çan çalar.
+- **Zorluk:** Oyuncu kendi hatasıyla kaybetmeli, dayatılan parçayla değil; ama tahta da boş kalmamalı. Tur uzunluğunu ve doluluğu parça boyundan çok renkler belirler.
   - Büyük parçalar önce iki temiz renk bloğudur, dağınık renkler sonra yavaşça gelir. Turları bitiren budur; hiç olmazsa botlar neredeyse hiç kaybetmiyor.
-  - Döndürme açık: parçalar 10-90. hamleler arasında büyür, renkler 30-130 arasında dağılır, küçük parçaların yalnızca onda biri tek renktir. Eski ayarda (küçüklerin yarısı tek renk) tahta hep boş kalıyordu.
-  - Döndürme kapalı: daha az yer sığdığı için her şey daha yavaş; büyüme 20-170, dağılma 60-200, küçüklerin yarısı tek renk.
+  - Parçalar 10-90. hamleler arasında büyür, renkler 30-130 arasında dağılır, küçük parçaların yalnızca onda biri tek renktir. Eski ayarda (küçüklerin yarısı tek renk) tahta hep boş kalıyordu.
   - Tepside her zaman en çok 2 üçgenlik bir parça bulunur; tur, tahta gerçekten dolunca biter.
-- Botlarla (`npx tsx scripts/sim-hizli.ts 30 usual`, döndürmesiz için sona `fixed`) tur ortancası, hamle ve puan. Döndürme açık: aceleci 57 ve 418, olağan 136 ve 1730, dikkatli 296 ve 4627. Kapalı: 56 ve 341, 114 ve 1005, 128 ve 1254. Olağan botta 15-100. hamlelerde tahtanın beşte birinden azının dolu olduğu hamleler %34'ten %6'ya indi; dikkatli botta hâlâ %76.
+- Botlarla (`npx tsx scripts/sim-hizli.ts 30 usual`) tur ortancası, hamle ve puan: aceleci 58 ve 277, olağan 143 ve 1113, dikkatli 208 ve 1939. Botlar yarım puana rağmen hamlelerin %70-80'inde döndürüyor: yarım puanlık patlama patlamamaktan iyidir. Olağan botta 15-100. hamlelerin %5'inde tahtanın beşte birinden azı dolu; dikkatli botta %73'ünde.
 
 ## Yol haritası
 1. **v0.1:** altıgen tahta, halkalar, sırayla açılma, puanlama, devam, değiştirme, geri bildirim efektleri.

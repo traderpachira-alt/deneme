@@ -4,13 +4,13 @@ import { COLORS } from '../tiles';
 import { GOLD, PAPER, palette, usePalette } from '../palette';
 import { randomSeed } from '../rng';
 import { Effects, type Pt } from './effects';
-import { BOARD, BURST, FastGame, cellAt, type Outcome, type Piece, type Spot } from './rules';
+import { BIG, BOARD, BURST, FastGame, cellAt, isTurned, TILE_POINTS, type Outcome, type Piece, type Spot } from './rules';
 
 const $ = <T extends HTMLElement>(s: string) => document.querySelector<T>(s)!;
-/** Turning pieces can be switched off in the menu. The two ways to play differ in difficulty, so each has its own record. */
-let turning = localStorage.getItem('sheqil.hizli.fixed') !== '1';
-const bestKey = () => (turning ? 'sheqil.hizli.best3' : 'sheqil.hizli.best.fixed'); // 3: rounds got shorter again
-const HELP_KEY = 'sheqil.hizli.help2'; // 2: pieces can be turned
+const BEST_KEY = 'sheqil.hizli.best4'; // 4: turned pieces score half
+const HELP_KEY = 'sheqil.hizli.help3'; // 3: turned pieces score half
+/** Set once the player has been told on the board what turning costs. */
+const HALF_KEY = 'sheqil.hizli.half';
 
 const stage = $('#stage');
 const canvas = $<HTMLCanvasElement>('#board');
@@ -21,7 +21,7 @@ const dragCanvas = dragEl.querySelector('canvas')!;
 const modal = $('#modal');
 
 let game: FastGame;
-let best = Number(localStorage.getItem(bestKey())) || 0;
+let best = Number(localStorage.getItem(BEST_KEY)) || 0;
 let bestAtStart = best;
 let startedAt = 0;
 let ended = false;
@@ -192,7 +192,8 @@ function drawTray(): void {
     const m = pieceTris(p);
     // one scale for all pieces, unless one is too long for its slot
     drawPiece(c, p, w, h, Math.min(w / 5, w / m.w, h / m.h));
-    el.setAttribute('aria-label', `Parça ${i + 1}${turning ? ', döndürmek için dokun' : ''}`);
+    el.setAttribute('aria-label', `Parça ${i + 1}, döndürmek için dokun${isTurned(p) ? ', yarım puan' : ''}`);
+    el.classList.toggle('half', isTurned(p));
     el.classList.toggle('nofit', !game.fits(p));
     // it only fits after a turn: say so
     el.classList.toggle('turnme', !game.fitsNow(p) && game.fits(p));
@@ -456,10 +457,11 @@ function commit(slot: number, spot: Spot): void {
         leaving.push({ tri, from, turn: (i % 2 ? 1 : -1) * 0.9 });
         fx.pop(X(tri.x), Y(tri.y), unit, tri.color, from + 30, { x: (tri.x - c.x) / d, y: (tri.y - c.y) / d }, few);
       });
-      fx.blast(px.x, px.y, unit, g.color, g.keys.length, now + HOLD);
-      arrive = fx.orbit(order.map((t) => ({ x: X(t.x), y: Y(t.y) })), g.color, now + HOLD + 130);
+      fx.blast(px.x, px.y, unit, g.color, out.half ? g.keys.length / 2 : g.keys.length, now + HOLD);
+      arrive = fx.orbit(order.slice(0, out.half ? Math.ceil(order.length / 2) : undefined).map((t) => ({ x: X(t.x), y: Y(t.y) })), g.color, now + HOLD + 130);
     }
-    fx.text({ ...px, text: `+${g.points}`, from: now + (move ? HOLD : 0), size: g.points >= 36 ? 42 : 30, life: 800, color: PAPER, rise: move ? 30 : 1 });
+    const whole = g.keys.length * TILE_POINTS * (g.keys.length >= BIG ? 2 : 1);
+    fx.text({ ...px, text: `+${out.half && move ? whole : g.points}`, half: out.half && move ? `+${g.points}` : undefined, from: now + (move ? HOLD : 0), size: g.points >= 36 ? 42 : 30, life: out.half ? 1150 : 800, color: PAPER, rise: move ? 30 : 1 });
   }
   if (tiles) {
     const level = praise(tiles, out.groups.length, game.streak);
@@ -467,7 +469,7 @@ function commit(slot: number, spot: Spot): void {
     const clean = !game.board.size;
     sound.burst(game.streak, tiles, level, pan, HOLD / 1000);
     buzz(level > 1 ? [18, 30, 26] : 18);
-    if (move && level > 1) {
+    if (move && level > 1 && !out.half) {
       fx.addRays(X(drop.x), Y(drop.y), unit * (7 + level * 1.5), GOLD, now + HOLD);
       fx.shake(Math.min(6, 1 + level * 1.2), now + HOLD);
     }
@@ -485,7 +487,7 @@ function commit(slot: number, spot: Spot): void {
   hud(tiles > 0);
   drawTray();
   const el = slotEls[slot];
-  el.classList.remove('arrive');
+  el.classList.remove('arrive', 'whole');
   void el.offsetWidth;
   el.classList.add('arrive');
   redraw();
@@ -527,7 +529,7 @@ function hud(burst = false): void {
 
 function start(seed = randomSeed()): void {
   clearTimeout(endTimer);
-  game = new FastGame(seed, turning);
+  game = new FastGame(seed);
   ended = false;
   bestAtStart = best;
   startedAt = 0;
@@ -553,7 +555,7 @@ function finish(): void {
   const secs = Math.round((performance.now() - startedAt) / 1000);
   if (record) {
     best = game.score;
-    localStorage.setItem(bestKey(), String(best));
+    localStorage.setItem(BEST_KEY, String(best));
   }
   fading = performance.now() + 350;
   redraw();
@@ -592,23 +594,16 @@ const hide = () => { modal.hidden = true; };
 
 function help(): void {
   show(
-    `<h2>Nasıl oynanır</h2><ul><li>Parçayı sürükle, sığdığı herhangi bir yere bırak. Renklerin uyması gerekmez.</li>${turning ? '<li>Döndürmek için parçaya <b>dokun</b>.</li>' : ''}<li>Aynı renkten <b>${BURST} üçgen</b> birleşince patlar ve yerleri açılır.</li><li>Art arda patlatırsan serin büyür, her patlama daha çok puan verir.</li><li>Hiçbir parça sığmayınca tur biter.</li></ul>`,
+    `<h2>Nasıl oynanır</h2><ul><li>Parçayı sürükle, sığdığı herhangi bir yere bırak. Renklerin uyması gerekmez.</li><li>Döndürmek için parçaya <b>dokun</b>. Döndürülmüş parça <b>yarım puan</b> verir, ilk haline çevirirsen tam puan.</li><li>Aynı renkten <b>${BURST} üçgen</b> birleşince patlar ve yerleri açılır.</li><li>Art arda patlatırsan serin büyür, her patlama daha çok puan verir.</li><li>Hiçbir parça sığmayınca tur biter.</li></ul>`,
     [['Başla', () => { localStorage.setItem(HELP_KEY, '1'); hide(); }, true]],
   );
 }
 
-function setTurning(on: boolean): void {
-  turning = on;
-  localStorage.setItem('sheqil.hizli.fixed', on ? '0' : '1');
-  best = Number(localStorage.getItem(bestKey())) || 0;
-}
-
 function menu(): void {
   if (ended) return;
-  show(`<h2>Hızlı tahta</h2><p class="muted">Döndürme ${turning ? 'açık' : 'kapalı'}. Değiştirirsen yeni tur başlar.</p>`, [
+  show('<h2>Hızlı tahta</h2><p class="muted">Sheqil denemesi</p>', [
     ['Devam et', hide, true],
     ['Baştan başla', () => start()],
-    [turning ? 'Döndürmeyi kapat' : 'Döndürmeyi aç', () => { setTurning(!turning); start(); }],
     [sound.isMuted() ? 'Sesi aç' : 'Sesi kapat', () => { sound.toggle(); menu(); }],
     [sound.hasMusic() ? 'Müziği kapat' : 'Müziği aç', () => { sound.toggleMusic(); menu(); }],
     ['Nasıl oynanır', help],
@@ -653,11 +648,19 @@ function nearest(p: Piece, spots: Spot[], px: number, py: number, reach: number)
 
 /** Turn a piece one step, in the tray or in the air. */
 function turn(slot: number): void {
-  if (!turning || ended || !game.tray[slot]) return;
+  if (ended || !game.tray[slot]) return;
+  const was = isTurned(game.tray[slot]!);
   const p = game.turn(slot);
+  const half = isTurned(p);
   sound.turn(turns[slot]++);
   buzz(5);
   drawTray();
+  if (was && !half) { sound.whole(); replay(slotEls[slot], 'whole'); }
+  if (half && !localStorage.getItem(HALF_KEY)) {
+    localStorage.setItem(HALF_KEY, '1');
+    fx.headline({ ...boardTop, text: 'Döndürünce yarım puan', from: performance.now(), size: 26, life: 2200, color: PAPER });
+    redraw();
+  }
   const held = drag?.slot === slot && drag.moved;
   if (held) {
     drag!.spots = game.spots(p);
@@ -675,6 +678,7 @@ function liftPiece(p: Piece): void {
   dragCanvas.style.width = `${w}px`;
   dragCanvas.style.height = `${h}px`;
   drawPiece(dragCanvas, p, w, h, unit);
+  dragEl.classList.toggle('half', isTurned(p));
   drag!.cx = w / 2;
   drag!.cy = h / 2;
 }

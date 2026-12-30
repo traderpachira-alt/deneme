@@ -11,11 +11,13 @@ interface Light { x: number; y: number; r: number; color: string; from: number; 
 interface Rays { x: number; y: number; r: number; color: string; from: number }
 interface Wave { x: number; y: number; from: number; power: number; speed: number; reach: number }
 interface Orb { x: number; y: number; bend: number; color: string; from: number }
-interface Text { x: number; y: number; text: string; from: number; size: number; life: number; color: string; rise: number }
+interface Text { x: number; y: number; text: string; from: number; size: number; life: number; color: string; rise: number; /** The points left when a turned piece halves them: the text is cut in two and this comes out. */ half?: string }
 
 const MAX_SHARDS = 220;
 const ORB_LIFE = 430;
 const RAY_LIFE = 750;
+/** When halved points are cut in two, ms after they appear. */
+const CUT = 300;
 const TAU = Math.PI * 2;
 
 const out3 = (t: number) => 1 - (1 - t) ** 3;
@@ -254,17 +256,44 @@ export class Effects {
     for (const p of this.texts) {
       const t = (now - p.from) / p.life;
       if (t < 0) continue;
-      const s = back(Math.min(1, (t * p.life) / 210));
+      const age = now - p.from;
       c.save();
-      c.globalAlpha = t < 0.72 ? 1 : (1 - t) / 0.28;
+      const alpha = t < 0.72 ? 1 : (1 - t) / 0.28;
       c.translate(p.x, p.y - p.rise * out3(t));
-      c.scale(s, s);
       c.font = `800 ${p.size}px Gabarito, sans-serif`;
       c.lineWidth = p.size * 0.24;
       c.strokeStyle = palette().deep;
-      c.strokeText(p.text, 0, 0);
-      c.fillStyle = p.color;
-      c.fillText(p.text, 0, 0);
+      const write = (text: string, color: string, k: number) => {
+        c.save();
+        c.scale(k, k);
+        c.strokeText(text, 0, 0);
+        c.fillStyle = color;
+        c.fillText(text, 0, 0);
+        c.restore();
+      };
+      const cut = p.half ? (age - CUT) / 300 : -1;
+      if (cut < 0) {
+        c.globalAlpha = alpha;
+        write(p.text, p.color, back(Math.min(1, age / 210)));
+      } else {
+        // the upper and lower part slide away from each other along a slanted cut
+        const w = p.size * 3;
+        for (const side of cut < 1 ? [-1, 1] : []) {
+          c.save();
+          c.globalAlpha = 1 - cut;
+          c.translate(side * p.size * 0.5 * out3(cut), side * p.size * 0.42 * out3(cut));
+          c.beginPath();
+          c.moveTo(-w, p.size * 0.35);
+          c.lineTo(w, -p.size * 0.35);
+          c.lineTo(w, side * w);
+          c.lineTo(-w, side * w);
+          c.clip();
+          write(p.text, p.color, 1);
+          c.restore();
+        }
+        c.globalAlpha = alpha * Math.min(1, cut * 2);
+        write(p.half!, palette().muted, back(Math.min(1, cut)) * 0.9);
+      }
       c.restore();
     }
   }

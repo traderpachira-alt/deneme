@@ -137,6 +137,12 @@ export class Mixer {
     this.note('harp', step([0, 2, 3, 4, 5, 3][count % 6]), 0.28, at, this.fx, { wet: 0.2, cut: 0.7 });
   }
 
+  /** A piece is back as it came, worth full points again. */
+  whole(at = this.now): void {
+    this.note('chime', 79, 0.16, at + 0.05, this.fx, { wet: 0.5 });
+    this.note('chime', 84, 0.16, at + 0.13, this.fx, { wet: 0.5 });
+  }
+
   /** A burst: a marimba run up with glass on top. Each burst in a row starts one step higher. */
   burst(streak: number, tiles: number, level: number, pan = 0, at = this.now): void {
     const base = Math.min(streak - 1, 8);
@@ -323,6 +329,7 @@ const on = (f: (m: Mixer) => void) => {
 export const sound = {
   place: (size: number, pan: number) => on((m) => m.place(size, pan)),
   turn: (count: number) => on((m) => m.turn(count)),
+  whole: () => on((m) => m.whole()),
   /** `delay`: seconds until the tiles break on screen. */
   burst: (streak: number, tiles: number, level: number, pan: number, delay: number) => on((m) => m.burst(streak, tiles, level, pan, m.ctx.currentTime + delay)),
   celebrate: () => on((m) => m.celebrate()),

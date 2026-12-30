@@ -16,6 +16,16 @@
 .slot svg { position: absolute; right: 4px; top: 4px; width: 20px; height: 20px; color: var(--gold); opacity: 0; transition: opacity 0.2s; }
 .slot.turnme svg { opacity: 1; }
 .slot.lifted svg { opacity: 0; }
+.slot .chip, #drag .chip { position: absolute; left: 2px; top: 2px; min-width: 26px; height: 26px; display: grid; place-items: center; border-radius: 13px; background: var(--paper); color: var(--deep); font-size: 18px; font-weight: 800; font-style: normal; line-height: 1; opacity: 0; transform: scale(0.3); transition: opacity 0.12s, transform 0.22s cubic-bezier(0.34, 1.7, 0.64, 1); }
+/* a turned piece scores half: it wears the mark and loses some of its glow */
+.slot.half .chip, #drag.half .chip { opacity: 1; transform: none; }
+.slot.half canvas { filter: saturate(0.72) brightness(0.92); }
+.slot.half.nofit canvas { opacity: 0.3; }
+.slot.lifted .chip { opacity: 0; }
+#drag .chip { left: -12px; top: -12px; }
+/* back as it came: full points again */
+.slot.whole canvas { animation: whole 0.45s ease-out; }
+@keyframes whole { 30% { filter: brightness(1.5) drop-shadow(0 0 10px var(--gold)); } }
 .over-score { display: block; font-size: 84px; font-weight: 800; line-height: 0.95; font-variant-numeric: tabular-nums; }
 .over-score.best { color: var(--gold); }
 .over-line { font-size: 18px; font-weight: 700; margin-top: 8px; }
