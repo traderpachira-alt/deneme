@@ -79,22 +79,6 @@ function tone(freq: number, start: number, dur: number, type: OscillatorType, ga
   o.stop(t + dur + 0.05);
 }
 
-/** A tone that falls: a soft thump. */
-function drop(from: number, to: number, dur: number, gain: number): void {
-  const c = ac();
-  if (!c) return;
-  const t = c.currentTime + 0.04;
-  const o = c.createOscillator();
-  const g = c.createGain();
-  o.frequency.setValueAtTime(from, t);
-  o.frequency.exponentialRampToValueAtTime(to, t + dur);
-  g.gain.setValueAtTime(gain, t);
-  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-  o.connect(g).connect(c.destination);
-  o.start(t);
-  o.stop(t + dur + 0.05);
-}
-
 // Pentatonic scale, one root per terrain colour (G4, D4, E4, C4).
 const PENTA = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21];
 const ROOTS = [392.0, 293.66, 329.63, 261.63];
@@ -140,19 +124,6 @@ export const sfx = {
       const at = order * 0.14 + i * 0.07;
       if (!clip('note', 0.42, f / NOTE_HZ, at)) tone(f, at, 0.35, 'triangle', 0.12);
     }
-  },
-  /** The fast trial's burst: a quick run up, a semitone higher for every burst in a row, over a soft thump. */
-  burst(streak: number, tiles: number, level: number): void {
-    const root = 261.63 * Math.pow(2, Math.min(12, streak - 1) / 12);
-    const steps = Math.min(7, 2 + Math.floor(tiles / 2));
-    drop(150, 48, 0.2, 0.32);
-    for (let i = 0; i < steps; i++) {
-      const f = note(root, i);
-      if (!clip('note', 0.4, f / NOTE_HZ, 0.05 + i * 0.05)) tone(f, 0.05 + i * 0.05, 0.3, 'triangle', 0.12);
-    }
-    // a good one ends on a chord
-    if (level > 1) for (const s of [0, 4, 7, 12]) tone(root * 2 * Math.pow(2, s / 12), 0.08 + steps * 0.05, 0.55, 'sine', 0.05);
-    for (let i = 0; i < Math.min(6, tiles); i++) clip('snap', 0.4, 0.8 + i * 0.13, 0.07 + i * 0.03);
   },
   /** A mission is done. */
   quest(): void {

@@ -12,6 +12,10 @@
 @keyframes lift { from { transform: scale(0.72); } }
 .tray { justify-content: center; }
 .slot.nofit canvas { opacity: 0.3; }
+/* fits only after a turn */
+.slot svg { position: absolute; right: 4px; top: 4px; width: 20px; height: 20px; color: var(--gold); opacity: 0; transition: opacity 0.2s; }
+.slot.turnme svg { opacity: 1; }
+.slot.lifted svg { opacity: 0; }
 .over-score { display: block; font-size: 84px; font-weight: 800; line-height: 0.95; font-variant-numeric: tabular-nums; }
 .over-score.best { color: var(--gold); }
 .over-line { font-size: 18px; font-weight: 700; margin-top: 8px; }

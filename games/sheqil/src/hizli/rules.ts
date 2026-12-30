@@ -1,5 +1,5 @@
-// Rules of the fast trial (hizli.html), without any drawing: pieces of 1-4 joined triangles go anywhere they fit by
-// shape, and four or more joined triangles of one colour leave the board. The round ends when no piece in the tray fits.
+// Rules of the fast trial (hizli.html), without any drawing: pieces of 1-6 joined triangles can be turned and go
+// anywhere they fit by shape, and four or more joined triangles of one colour leave the board. The round ends when no piece in the tray fits.
 import { getLayout, type GridCell } from '../grid';
 import { makeRng, type Rng } from '../rng';
 import { MULTI_BONUS, STREAK_BONUS, STREAK_BONUS_MAX } from '../game';
@@ -12,9 +12,9 @@ export const BIG = 6;
 export const TILE_POINTS = 3;
 const COLORS = 4;
 const RINGS = 2;
-/** Share of 1, 2, 3 and 4 triangle pieces at the start of a round and from move RAMP on. */
-const EASY = [2, 4, 3, 1];
-const HARD = [1, 2, 4, 4];
+/** Share of pieces of 1 to 6 triangles at the start of a round and from move RAMP on. Turning makes room, bigger pieces take it back. */
+const EASY = [2, 4, 3, 1, 0, 0];
+const HARD = [0, 0, 1, 3, 4, 3];
 const RAMP = 60;
 /** Up to this move a new piece is redrawn if otherwise nothing in the tray would fit. */
 const SAFE_MOVES = 15;
@@ -35,6 +35,19 @@ const byPos = new Map(BOARD.map((c) => [posKey(c.x, c.y), c.k]));
 const inner = all.filter((c) => c.ring <= 1);
 /** A triangle with its point at the top has two corners below its centre. */
 const pointsUp = (c: GridCell) => c.poly.filter((p) => p.y < c.y).length === 1;
+
+/** How many cells of a piece hang together in the colour of cell i. */
+function joined(cells: GridCell[], colors: number[], i: number): number {
+  const seen = new Set([i]);
+  for (const a of seen) cells.forEach((c, j) => { if (colors[j] === colors[i] && cells[a].nb.includes(c.k)) seen.add(j); });
+  return seen.size;
+}
+
+/** The piece turned 60 degrees clockwise around its first triangle, which then points the other way. */
+export function turned(p: Piece): Piece {
+  const c = 0.5, s = Math.sqrt(3) / 2;
+  return { ...p, up: !p.up, cells: p.cells.map((q) => ({ ...q, dx: q.dx * c - q.dy * s, dy: q.dx * s + q.dy * c })) };
+}
 
 export class FastGame {
   readonly rng: Rng;
@@ -86,7 +99,7 @@ export class FastGame {
     const c2 = (c1 + 1 + Math.floor(this.rng() * (COLORS - 1))) % COLORS;
     const colors = cells.map(() => (this.rng() < 0.6 ? c1 : c2));
     // a piece must not burst on its own
-    if (size >= BURST && colors.every((c) => c === colors[0])) colors[size - 1] = colors[0] === c1 ? c2 : c1;
+    for (let i = 0; i < size && size >= BURST; i++) if (joined(cells, colors, i) >= BURST) colors[i] = colors[i] === c1 ? c2 : c1;
     return {
       id: ++this.ids,
       up: pointsUp(first),
@@ -102,7 +115,7 @@ export class FastGame {
     return p;
   }
 
-  /** Every place on the board where the piece fits. x, y: where its first triangle's centre goes. */
+  /** Every place on the board where the piece fits as it is turned now. x, y: where its first triangle's centre goes. */
   spots(p: Piece): Spot[] {
     const out: Spot[] = [];
     for (const c of BOARD) {
@@ -118,8 +131,21 @@ export class FastGame {
     return out;
   }
 
-  fits(p: Piece): boolean {
+  /** Does it fit the way it is turned now? */
+  fitsNow(p: Piece): boolean {
     return this.spots(p).length > 0;
+  }
+
+  /** Does it fit in any of its six directions? */
+  fits(p: Piece): boolean {
+    let q = p;
+    for (let i = 0; i < 6; i++, q = turned(q)) if (this.fitsNow(q)) return true;
+    return false;
+  }
+
+  /** Turn a tray piece one step (60 degrees) clockwise. */
+  turn(slot: number): Piece {
+    return (this.tray[slot] = turned(this.tray[slot]!));
   }
 
   get over(): boolean {

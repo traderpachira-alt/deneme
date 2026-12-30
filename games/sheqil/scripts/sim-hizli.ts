@@ -1,6 +1,6 @@
 // Bots on the fast trial: npx tsx scripts/sim-hizli.ts [rounds]
 // random: any move. quick: looks at 6 random moves and takes the best (a hurried player). careful: best of all moves.
-import { FastGame, BOARD } from '../src/hizli/rules';
+import { FastGame, BOARD, turned, type Piece } from '../src/hizli/rules';
 const N = Number(process.argv[2] ?? 60);
 const CAP = 400;
 const q = (x: number[], p: number) => x.slice().sort((a, b) => a - b)[Math.min(x.length - 1, Math.floor(p * x.length))];
@@ -11,7 +11,11 @@ for (const [bot, looks] of [['random', 1], ['quick', 6], ['careful', Infinity]] 
     const g = new FastGame(`sim${i}`);
     let since = 0, f = 0;
     while (!g.over && g.moves < CAP) {
-      const all = g.tray.flatMap((p, s) => g.spots(p!).map((sp) => ({ s, keys: sp.keys })));
+      const all = g.tray.flatMap((p, s) => {
+        const ways: Piece[] = [p!];
+        for (let i = 1; i < 6; i++) ways.push(turned(ways[i - 1]));
+        return ways.flatMap((w, turns) => g.spots(w).map((sp) => ({ s, turns, keys: sp.keys })));
+      });
       spots += all.length / 3;
       let best = all[0], bv = -1;
       const tries = Math.min(looks, all.length);
@@ -25,6 +29,7 @@ for (const [bot, looks] of [['random', 1], ['quick', 6], ['careful', Infinity]] 
         const v = g.preview(p, m.keys).points * 3 + grow + Math.random();
         if (v > bv) { bv = v; best = m; }
       }
+      for (let i = 0; i < best.turns; i++) g.turn(best.s);
       const r = g.play(best.s, best.keys);
       since++; total++;
       if (r.groups.length) { bursts++; gaps.push(since); since = 0; f ||= g.moves; size.push(r.groups.reduce((a, x) => a + x.keys.length, 0)); }

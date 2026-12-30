@@ -1,5 +1,5 @@
 // The fast trial's page: one endless round against your own record. Rules are in rules.ts.
-import { sfx } from '../audio';
+import { sound } from './sound';
 import { COLORS } from '../tiles';
 import { GOLD, PAPER, palette, usePalette } from '../palette';
 import { randomSeed } from '../rng';
@@ -7,8 +7,8 @@ import { Effects, type Pt } from './effects';
 import { BOARD, BURST, FastGame, cellAt, type Outcome, type Piece, type Spot } from './rules';
 
 const $ = <T extends HTMLElement>(s: string) => document.querySelector<T>(s)!;
-const BEST_KEY = 'sheqil.hizli.best';
-const HELP_KEY = 'sheqil.hizli.help';
+const BEST_KEY = 'sheqil.hizli.best2'; // 2: scores with turning are not comparable with the ones before
+const HELP_KEY = 'sheqil.hizli.help2'; // 2: pieces can be turned
 
 const stage = $('#stage');
 const canvas = $<HTMLCanvasElement>('#board');
@@ -191,6 +191,8 @@ function drawTray(): void {
     // one scale for all pieces, unless one is too long for its slot
     drawPiece(c, p, w, h, Math.min(w / 5, w / m.w, h / m.h));
     el.classList.toggle('nofit', !game.fits(p));
+    // it only fits after a turn: say so
+    el.classList.toggle('turnme', !game.fitsNow(p) && game.fits(p));
   });
 }
 
@@ -408,7 +410,7 @@ function praise(tiles: number, groups: number, streak: number): number {
 }
 
 /** Android only; iOS Safari has no vibration for web pages. */
-const buzz = (pattern: number | number[]) => { if (!sfx.isMuted()) navigator.vibrate?.(pattern); };
+const buzz = (pattern: number | number[]) => { if (!sound.isMuted()) navigator.vibrate?.(pattern); };
 
 function commit(slot: number, spot: Spot): void {
   const p = game.tray[slot]!;
@@ -424,7 +426,8 @@ function commit(slot: number, spot: Spot): void {
     return { x: c.reduce((a, q) => a + q.x, 0) / c.length, y: c.reduce((a, q) => a + q.y, 0) / c.length };
   };
   const drop = mid(spot.keys);
-  sfx.place();
+  const pan = Math.max(-0.6, Math.min(0.6, drop.x / HALF_W));
+  sound.place(spot.keys.length, pan);
   buzz(8);
   const stay = spot.keys.filter((k) => game.board.has(k));
   if (move) {
@@ -459,7 +462,7 @@ function commit(slot: number, spot: Spot): void {
     const level = praise(tiles, out.groups.length, game.streak);
     const beat = bestAtStart > 0 && !hadRecord && game.score > bestAtStart;
     const clean = !game.board.size;
-    sfx.burst(game.streak, tiles, level);
+    sound.burst(game.streak, tiles, level, pan, HOLD / 1000);
     buzz(level > 1 ? [18, 30, 26] : 18);
     if (move && level > 1) {
       fx.addRays(X(drop.x), Y(drop.y), unit * (7 + level * 1.5), GOLD, now + HOLD);
@@ -469,10 +472,12 @@ function commit(slot: number, spot: Spot): void {
     if (word) fx.headline({ ...boardTop, text: word, from: now + HOLD + 60, size: beat || level > 2 ? 46 : 38, life: beat ? 1500 : 950, color: beat || clean || level > 1 ? GOLD : PAPER });
     if (beat || clean) {
       if (move) fx.confetti(canvas.clientWidth, unit, now + 150);
-      sfx.fanfare();
+      sound.celebrate();
     }
   }
+  turns[slot] = 0;
   setHeat(game.streak, now);
+  sound.setHeat(game.streak < 2 ? 0 : Math.min(1, game.streak / 6));
   tally = { from: shown, to: game.score, at: arrive };
   hud(tiles > 0);
   drawTray();
@@ -533,6 +538,8 @@ function start(seed = randomSeed()): void {
   $('#score').textContent = '0';
   dropGhost();
   modal.hidden = true;
+  sound.far(false);
+  sound.setHeat(0);
   hud();
   layoutBoard();
 }
@@ -548,7 +555,8 @@ function finish(): void {
   fading = performance.now() + 350;
   redraw();
   endTimer = window.setTimeout(() => {
-    if (record && bestAtStart) sfx.fanfare(); else sfx.fail();
+    if (record && bestAtStart) sound.celebrate(); else sound.over();
+    sound.far(true);
     const short = bestAtStart - game.score;
     const line = record ? (bestAtStart ? `Yeni rekor! Eskisi ${bestAtStart} idi.` : 'İlk rekorun bu.') : short ? `Rekorun ${bestAtStart}, ${short} puan geride kaldın.` : 'Rekorunu yakaladın ama geçemedin.';
     const time = secs >= 60 ? `${Math.floor(secs / 60)} dk ${secs % 60} sn` : `${secs} sn`;
@@ -581,7 +589,7 @@ const hide = () => { modal.hidden = true; };
 
 function help(): void {
   show(
-    `<h2>Nasıl oynanır</h2><ul><li>Parçayı sürükle, sığdığı herhangi bir yere bırak. Renklerin uyması gerekmez.</li><li>Aynı renkten <b>${BURST} üçgen</b> birleşince patlar ve yerleri açılır.</li><li>Art arda patlatırsan serin büyür, her patlama daha çok puan verir.</li><li>Hiçbir parça sığmayınca tur biter.</li></ul>`,
+    `<h2>Nasıl oynanır</h2><ul><li>Parçayı sürükle, sığdığı herhangi bir yere bırak. Renklerin uyması gerekmez.</li><li>Döndürmek için parçaya <b>dokun</b>.</li><li>Aynı renkten <b>${BURST} üçgen</b> birleşince patlar ve yerleri açılır.</li><li>Art arda patlatırsan serin büyür, her patlama daha çok puan verir.</li><li>Hiçbir parça sığmayınca tur biter.</li></ul>`,
     [['Başla', () => { localStorage.setItem(HELP_KEY, '1'); hide(); }, true]],
   );
 }
@@ -591,7 +599,8 @@ function menu(): void {
   show('<h2>Hızlı tahta</h2><p class="muted">Sheqil denemesi</p>', [
     ['Devam et', hide, true],
     ['Baştan başla', () => start()],
-    [sfx.isMuted() ? 'Sesi aç' : 'Sesi kapat', () => { sfx.toggle(); menu(); }],
+    [sound.isMuted() ? 'Sesi aç' : 'Sesi kapat', () => { sound.toggle(); menu(); }],
+    [sound.hasMusic() ? 'Müziği kapat' : 'Müziği aç', () => { sound.toggleMusic(); menu(); }],
     ['Nasıl oynanır', help],
   ]);
 }
@@ -600,9 +609,10 @@ modal.addEventListener('click', (e) => { if (e.target === modal && !ended) hide(
 
 // ---------------------------------------------------------------- dragging
 
-interface Drag { slot: number; id: number; spots: Spot[]; sx: number; sy: number; moved: boolean; touch: boolean; cx: number; cy: number }
+interface Drag { slot: number; id: number; spots: Spot[]; sx: number; sy: number; x: number; y: number; moved: boolean; touch: boolean; cx: number; cy: number }
 let drag: Drag | null = null;
-let selected = -1;
+/** Turns of each slot's piece, for the rising notes. */
+const turns = [0, 0, 0];
 
 function dropGhost(): void {
   ghost = null;
@@ -631,75 +641,102 @@ function nearest(p: Piece, spots: Spot[], px: number, py: number, reach: number)
   return out;
 }
 
-function select(slot: number): void {
-  selected = selected === slot ? -1 : slot;
-  slotEls.forEach((e, i) => e.classList.toggle('selected', i === selected));
+/** Turn a piece one step, in the tray or in the air. */
+function turn(slot: number): void {
+  if (ended || !game.tray[slot]) return;
+  const p = game.turn(slot);
+  sound.turn(turns[slot]++);
+  buzz(5);
+  drawTray();
+  const held = drag?.slot === slot && drag.moved;
+  if (held) {
+    drag!.spots = game.spots(p);
+    liftPiece(p);
+    // same place, new shape: look for a spot again
+    dropGhost();
+    follow();
+  }
+  if (!calm.matches) (held ? dragCanvas : slotEls[slot].querySelector('canvas')!).animate([{ transform: 'rotate(-60deg)' }, { transform: 'rotate(6deg)', offset: 0.7 }, { transform: 'none' }], { duration: 170, easing: 'ease-out' });
 }
 
-function moveDrag(e: PointerEvent): void {
+function liftPiece(p: Piece): void {
+  const m = pieceTris(p);
+  const w = m.w * unit + 8, h = m.h * unit + 8;
+  dragCanvas.style.width = `${w}px`;
+  dragCanvas.style.height = `${h}px`;
+  drawPiece(dragCanvas, p, w, h, unit);
+  drag!.cx = w / 2;
+  drag!.cy = h / 2;
+}
+
+function follow(): void {
   const d = drag!;
   const p = game.tray[d.slot]!;
-  if (!d.moved) {
-    if (Math.hypot(e.clientX - d.sx, e.clientY - d.sy) < 6) return;
-    d.moved = true;
-    const m = pieceTris(p);
-    const w = m.w * unit + 8, h = m.h * unit + 8;
-    dragCanvas.style.width = `${w}px`;
-    dragCanvas.style.height = `${h}px`;
-    drawPiece(dragCanvas, p, w, h, unit);
-    d.cx = w / 2;
-    d.cy = h / 2;
-    dragEl.hidden = false;
-    slotEls[d.slot].classList.add('lifted');
-  }
   // a finger would cover the piece, so it floats above it
-  const x = e.clientX, y = e.clientY - (d.touch ? d.cy + 34 : 0);
+  const x = d.x, y = d.y - (d.touch ? d.cy + 34 : 0);
   dragEl.style.transform = `translate(${x - d.cx}px, ${y - d.cy}px)`;
   const s = nearest(p, d.spots, x, y, 1.25);
-  if (s === (ghost?.spot ?? null)) return;
-  dropGhost();
-  if (s) {
-    ghost = { piece: p, spot: s, out: game.preview(p, s.keys), at: performance.now() };
-    dragEl.classList.add('snapped');
-    sfx.snap();
+  if (s !== (ghost?.spot ?? null)) {
+    dropGhost();
+    if (s) {
+      ghost = { piece: p, spot: s, out: game.preview(p, s.keys), at: performance.now() };
+      dragEl.classList.add('snapped');
+    }
   }
   redraw();
 }
 
+function moveDrag(e: PointerEvent): void {
+  const d = drag!;
+  d.x = e.clientX;
+  d.y = e.clientY;
+  if (!d.moved) {
+    if (Math.hypot(d.x - d.sx, d.y - d.sy) < 8) return;
+    d.moved = true;
+    liftPiece(game.tray[d.slot]!);
+    dragEl.hidden = false;
+    slotEls[d.slot].classList.add('lifted');
+  }
+  follow();
+}
+
+// drag to place, tap to turn
 slotEls.forEach((el, slot) => {
   el.addEventListener('pointerdown', (e) => {
     if (drag || ended || !modal.hidden || e.button) return;
     const p = game.tray[slot];
     if (!p) return;
     e.preventDefault();
-    drag = { slot, id: e.pointerId, spots: game.spots(p), sx: e.clientX, sy: e.clientY, moved: false, touch: e.pointerType !== 'mouse', cx: 0, cy: 0 };
+    drag = { slot, id: e.pointerId, spots: game.spots(p), sx: e.clientX, sy: e.clientY, x: e.clientX, y: e.clientY, moved: false, touch: e.pointerType !== 'mouse', cx: 0, cy: 0 };
     el.setPointerCapture(e.pointerId);
     el.classList.add('pressed');
-    sfx.select();
   });
-  el.addEventListener('pointermove', (e) => { if (drag?.id === e.pointerId) moveDrag(e); });
+  el.addEventListener('pointermove', (e) => {
+    if (drag?.id !== e.pointerId) return;
+    moveDrag(e);
+    // a second mouse button arrives as a move of the same pointer
+    if (e.button === 2 && e.buttons & 2 && drag.moved) turn(slot);
+  });
   el.addEventListener('pointerup', (e) => {
     if (drag?.id !== e.pointerId) return;
     const { moved } = drag;
     const g = ghost;
     cancelDrag();
-    if (g) { selected = -1; slotEls.forEach((s) => s.classList.remove('selected')); commit(slot, g.spot); } else if (!moved) select(slot);
+    if (g) commit(slot, g.spot); else if (!moved) turn(slot);
   });
   el.addEventListener('pointercancel', (e) => { if (drag?.id === e.pointerId) cancelDrag(); });
-  // keyboard: Enter or Space picks the piece
-  el.addEventListener('click', (e) => { if (e.detail === 0 && !ended) select(slot); });
+  // keyboard: Enter or Space turns the piece
+  el.addEventListener('click', (e) => { if (e.detail === 0 && modal.hidden) turn(slot); });
 });
-
-// tap a piece, then tap the board
-canvas.addEventListener('pointerup', (e) => {
-  if (selected < 0 || ended || !modal.hidden) return;
-  const p = game.tray[selected]!;
-  const s = nearest(p, game.spots(p), e.clientX, e.clientY, 2);
-  if (!s) { sfx.invalid(); return; }
-  const slot = selected;
-  select(slot);
-  commit(slot, s);
-});
+// while a piece is held: a second finger, the right button, the wheel or R turns it
+window.addEventListener('pointerdown', (e) => { if (drag?.moved && e.pointerId !== drag.id) turn(drag.slot); });
+window.addEventListener('keydown', (e) => { if (drag?.moved && !e.repeat && e.key.toLowerCase() === 'r') turn(drag.slot); });
+let wheelAt = 0;
+window.addEventListener('wheel', (e) => {
+  if (!drag?.moved || Math.abs(e.deltaY) < 4 || e.timeStamp - wheelAt < 130) return;
+  wheelAt = e.timeStamp;
+  turn(drag.slot);
+}, { passive: true });
 
 document.addEventListener('contextmenu', (e) => e.preventDefault());
 document.addEventListener('gesturestart', (e) => e.preventDefault());

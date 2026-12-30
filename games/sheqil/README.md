@@ -40,3 +40,5 @@ git clone --depth 1 https://github.com/Boyquotes/kenney-impact-sounds-for-godot 
 git clone --depth 1 https://github.com/Boyquotes/kenney-music-jingles-for-godot  /tmp/snd/jing
 scripts/sounds/make_sounds.sh /tmp/snd
 ```
+
+Hızlı tahtanın (`hizli.html`) sesleri [Versilian Community Sample Library](https://github.com/sgossner/VCSL)'den, CC0. Teşekkürler! 21 kısa kayıt `public/sounds/hizli/` altında; yeniden üretmek için `scripts/sounds/make_hizli.sh`.

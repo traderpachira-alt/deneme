@@ -195,18 +195,20 @@ Ada temasında kapanan bölgeler küçük birer manzaraya dönüşüyor: Orman b
 ## Deneme: hızlı tahta (`hizli.html`)
 İlk deneme "boşalan tahta" idi (bütün dilimleri kapanan karo kalkıyordu). Karoların kalkması beğenildi ama yer yavaş açılıyor, boşluğa yalnızca aynı karo giriyor, tur bitmiyordu; o deneme kaldırıldı, kodu 76cc6b6 commit'inde. Bu deneme ayrı sayfa, kodu `src/hizli/` altında; asıl oyun değişmedi.
 - **Yavaşlığın nedeni üçgen değil, iki kural:** her hamlede tek karo konması ve renk eşleme zorunluluğu. Simülasyonda aynı kurallarla kare de hızlanmadı (patlayan hamle karede %12, üçgende %40-50). Parçalı kuralda üçgen kareden daha gergin: parçalar yukarı ya da aşağı baktığı için sığacak yer daha az.
-- **Kural:** 1-4 üçgenlik, en çok iki renkli parçalar sığdığı her yere konur, renk engeli yok. Aynı renkten 4 ya da daha çok üçgen birleşince hepsi kalkar. Üç parçanın hiçbiri sığmayınca tur biter. Değiştirme, görev ve özel karo yok.
+- **Kural:** 1-6 üçgenlik, en çok iki renkli parçalar sığdığı her yere konur, renk engeli yok. Parçaya dokununca 60° döner; sürüklerken ikinci parmak, sağ tuş, tekerlek ya da R döndürür. Yalnızca döndürülünce sığan parçanın köşesinde dönme işareti çıkar. Aynı renkten 4 ya da daha çok üçgen birleşince hepsi kalkar. Üç parçanın hiçbiri hiçbir yönde sığmayınca tur biter. Değiştirme, görev ve özel karo yok.
 - **Puan:** üçgen başına 3 (dilim başına 1), 6 ve üstü üçgende ×2. Kombo yapısı asıl oyunla aynı: aynı hamlede ek grup +5, seri başına +2 (en çok 10).
-- **Zorluk:** Parçalar 60. hamleye kadar yavaşça büyür. İlk 15 hamlede en az bir parça mutlaka sığar. Rekora ya da skora bakmaz.
+- **Zorluk:** Parçalar 60. hamleye kadar yavaşça büyür (başta çoğu 1-3, sonunda çoğu 4-6 üçgen). Döndürme eklenip parçalar 4 üçgende bırakılınca dikkatli bot 400 hamlede bile kaybetmiyordu; büyük parçalar bunu dengeliyor. İlk 15 hamlede en az bir parça mutlaka sığar. Rekora ya da skora bakmaz.
 - **Tek tahta, tek rekor:** Üstteki çubuk rekora olan mesafeyi gösterir. Tur bitince tek düğmeyle yenisi başlar.
 - **Efektler** (`src/hizli/effects.ts`): yalnızca görüntü ve ses; hamleyi bekletmez, puana dokunmaz.
   - Sürüklerken: patlayacak grup nabız gibi parlar. Patlamaya bir üçgen kalan grubun üstünden bir kez ışık geçer.
   - Koyunca: parça yukarıdan iner, hafif basılır, komşular dalgalanır.
   - Patlayınca: 70 ms beyaz duruş, sonra üçgenler bırakılan yerden dışa doğru sırayla kırılır; ışık halkası, komşularda dalga, skora uçan ışıklar, sayarak artan skor.
-  - Seri sürerken tahtanın çerçevesi altın rengi yanar, seri uzadıkça güçlenir, bozulunca söner. Patlama sesi seride her adımda yarım ton tizleşir.
+  - Seri sürerken tahtanın çerçevesi altın rengi yanar, seri uzadıkça güçlenir, bozulunca söner.
   - Övgü sözü patlamaların yaklaşık %30'unda çıkar (Güzel, Harika, Muhteşem, İnanılmaz); ışın ve sarsıntı Harika ve üstünde. Konfeti yalnızca rekor kırılınca ve tahta tamamen boşalınca.
+  - **Ses** (`src/hizli/sound.ts`): gerçek enstrüman kayıtları (marimba, el çanı, vibrafon, arp, kütük davul), ortak bir oda yankısı. Müzik ve efektler aynı tonda (do majör pentatonik), her patlama ezgiye uyar; seride her patlama gamda bir basamak yukarıdan başlar. Parçayı almak ve sürüklemek sessiz.
+  - Müzik kayıt değil, sekiz akor üstüne canlı kurulan eşlik; ezgi dört ölçüde bir değişir. Seri uzadıkça ritim ve çan katılır, patlamada kısa süre geri çekilir, tur bitince boğuklaşır. Patlamalardan yaklaşık 10 dB kısık. Menüden ayrıca kapanır.
   - Cihazda "hareketi azalt" açıksa parçacık, sarsıntı ve dalga yok. Titreşim yalnızca Android'de var, iOS web sayfalarına izin vermiyor.
-- Botlarla (`npx tsx scripts/sim-hizli.ts 120`) tur ortancası: rastgele 20 hamle ve 48 puan, aceleci 29 ve 122, dikkatli 66 ve 546. Dikkatli bot yaklaşık her iki hamlede bir patlatıyor.
+- Botlarla (`npx tsx scripts/sim-hizli.ts 40`) tur ortancası: rastgele 22 hamle ve 57 puan, aceleci 32 ve 202, dikkatli 70 ve 976. Dikkatli botta ortanca en uzun seri 9.
 
 ## Yol haritası
 1. **v0.1:** altıgen tahta, halkalar, sırayla açılma, puanlama, devam, değiştirme, geri bildirim efektleri.
