@@ -192,31 +192,20 @@ Günlük meydan okuma (herkese aynı tahta), sefer (sınırlı karo, seviye hede
 ## Manzaralar (v0.11)
 Ada temasında kapanan bölgeler küçük birer manzaraya dönüşüyor: Orman bölgelerinde ağaçlar, Tarla'da koyunlar, Toprak'ta altın yığınları, Su'da ördek ve kayalar. Bölge büyüdükçe daha çok (en fazla 3) süs çıkıyor; her biri küçük bir zıplamayla beliriyor ve hafifçe hareket ediyor. Karo sürüklenirken soluklaşıyorlar. Görseller yine Tiny Swords paketinden.
 
-## Deneme: boşalan tahta (`bosalan.html`)
-Block Blast incelemesinden çıkan fikir, yalnızca üçgenle. Asıl oyunun kuralları ve kayıtları değişmiyor: deneme aynı kodun ikinci sayfası (`src/trial.ts`), kendi kayıtlarını `sheqil.bosalan.*` altında tutuyor.
-- **Neden:** Asıl oyunda sıkışınca değiştirmek bedava olduğu için kaybetmek mümkün değil. Simülasyonda en puanlı hamleyi seçen bot, rastgele oynayandan iyi skor yapmıyor.
-- **Kural:** Bütün dilimleri kapanmış bölgelerde olan karo tahtadan kalkar, yeri boşalır. Tahtada karo kalmayacaksa son konan karo kalır. Hiçbir karo (özel karolar dahil) sığmayınca ve değiştirme hakkı bitince bölüm biter.
-- **Aynı kalanlar:** renk eşleştirme, bölge puanı, zincir ve seri, görevler, yıldızlar.
-- **Farklar:** Halkaların hepsi baştan açık. Değiştir puan yerine hak harcar; hiçbir karo sığmıyorsa sığan bir karo verir. Kamera sabit, tahtanın tamamını gösterir.
-- **Zorluk:** Boşluğa uygun karo verme şansı (%35) hamle sayısıyla sıfıra iner. Skora, rekora ya da başka bir şeye bakmaz.
-
-| Bölüm | Tahta | Değiştirme | Uygun karolar biter | ★ | ★★ | ★★★ |
-|---|---|---|---|---|---|---|
-| 1 | Küçük | 3 | 120. hamle | 600 | 1000 | 1500 |
-| 2 | Küçük, 3 tane ×2 | 2 | 60. hamle | 650 | 950 | 1400 |
-| 3 | Küçük, 3 kaya ve 2 tane ×2 | 1 | 60. hamle | 750 | 1150 | 1700 |
-
-- Botlarla (`npx tsx scripts/sim-bosalan.ts`) tur ortancası 75-120 hamle. Hedefi geçme oranı rastgele botta 1. bölümde yaklaşık %60, 2. bölümde %20; en puanlı hamleyi seçen botta %90 ve %65.
-- Tam tahta denendi ama turlar 200-450 hamleye uzadı.
-- Kare ve altıgende bu kuralla tahta neredeyse hiç boşalmıyor. Beğenilirse bu iki şekle ayrı bir çözüm gerekiyor.
-
 ## Deneme: hızlı tahta (`hizli.html`)
-Boşalan tahta denemesinin geri bildiriminden çıktı: karoların kalkması iyi ama yer yavaş açılıyor, boşluğa yalnızca aynı karo giriyor, tur bitmiyor. Ayrı sayfa, kodu `src/hizli/` altında; asıl oyun ve boşalan tahta değişmedi.
+İlk deneme "boşalan tahta" idi (bütün dilimleri kapanan karo kalkıyordu). Karoların kalkması beğenildi ama yer yavaş açılıyor, boşluğa yalnızca aynı karo giriyor, tur bitmiyordu; o deneme kaldırıldı, kodu 76cc6b6 commit'inde. Bu deneme ayrı sayfa, kodu `src/hizli/` altında; asıl oyun değişmedi.
 - **Yavaşlığın nedeni üçgen değil, iki kural:** her hamlede tek karo konması ve renk eşleme zorunluluğu. Simülasyonda aynı kurallarla kare de hızlanmadı (patlayan hamle karede %12, üçgende %40-50). Parçalı kuralda üçgen kareden daha gergin: parçalar yukarı ya da aşağı baktığı için sığacak yer daha az.
 - **Kural:** 1-4 üçgenlik, en çok iki renkli parçalar sığdığı her yere konur, renk engeli yok. Aynı renkten 4 ya da daha çok üçgen birleşince hepsi kalkar. Üç parçanın hiçbiri sığmayınca tur biter. Değiştirme, görev ve özel karo yok.
 - **Puan:** üçgen başına 3 (dilim başına 1), 6 ve üstü üçgende ×2. Kombo yapısı asıl oyunla aynı: aynı hamlede ek grup +5, seri başına +2 (en çok 10).
 - **Zorluk:** Parçalar 60. hamleye kadar yavaşça büyür. İlk 15 hamlede en az bir parça mutlaka sığar. Rekora ya da skora bakmaz.
 - **Tek tahta, tek rekor:** Üstteki çubuk rekora olan mesafeyi gösterir. Tur bitince tek düğmeyle yenisi başlar.
+- **Efektler** (`src/hizli/effects.ts`): yalnızca görüntü ve ses; hamleyi bekletmez, puana dokunmaz.
+  - Sürüklerken: patlayacak grup nabız gibi parlar. Patlamaya bir üçgen kalan grubun üstünden bir kez ışık geçer.
+  - Koyunca: parça yukarıdan iner, hafif basılır, komşular dalgalanır.
+  - Patlayınca: 70 ms beyaz duruş, sonra üçgenler bırakılan yerden dışa doğru sırayla kırılır; ışık halkası, komşularda dalga, skora uçan ışıklar, sayarak artan skor.
+  - Seri sürerken tahtanın çerçevesi altın rengi yanar, seri uzadıkça güçlenir, bozulunca söner. Patlama sesi seride her adımda yarım ton tizleşir.
+  - Övgü sözü patlamaların yaklaşık %30'unda çıkar (Güzel, Harika, Muhteşem, İnanılmaz); ışın ve sarsıntı Harika ve üstünde. Konfeti yalnızca rekor kırılınca ve tahta tamamen boşalınca.
+  - Cihazda "hareketi azalt" açıksa parçacık, sarsıntı ve dalga yok. Titreşim yalnızca Android'de var, iOS web sayfalarına izin vermiyor.
 - Botlarla (`npx tsx scripts/sim-hizli.ts 120`) tur ortancası: rastgele 20 hamle ve 48 puan, aceleci 29 ve 122, dikkatli 66 ve 546. Dikkatli bot yaklaşık her iki hamlede bir patlatıyor.
 
 ## Yol haritası

@@ -9,7 +9,6 @@ import { getLayout, LAYOUT_NAMES, type GridKind } from './grid';
 import { drawSpecialIcon, drawTileIcon, iconUnit, Renderer, type Ghost } from './render';
 import { randomSeed } from './rng';
 import { COLORS, rotateTile, type Tile } from './tiles';
-import { saveKey, TRIAL } from './trial';
 import { setTheme, theme, THEMES, onThemeChange, type ThemeId } from './theme';
 
 const $ = <T extends HTMLElement>(sel: string) => document.querySelector(sel) as T;
@@ -90,7 +89,7 @@ function best(): number {
 function startLevel(l: LevelDef, seed = randomSeed()): void {
   level = l;
   announced = 0;
-  localStorage.setItem(saveKey('level'), String(l.n));
+  localStorage.setItem('sheqil.level', String(l.n));
   startGame(seed, l.kind, l.opts);
   playing = true;
   mapEl.hidden = endEl.hidden = true;
@@ -236,14 +235,11 @@ function refreshHud(): void {
 
   const stuck = !game.finished && !game.isBoardFull() && !slotFits.some(Boolean);
   const cost = stuck ? 0 : DISCARD_COST;
-  discardCostEl.textContent = TRIAL ? `${game.swapsLeft} hak` : cost ? `−${cost}` : 'ücretsiz';
-  if (TRIAL) $<HTMLButtonElement>('#btn-discard').disabled = !game.swapsLeft;
+  discardCostEl.textContent = cost ? `−${cost}` : 'ücretsiz';
   statusEl.classList.toggle('warn', stuck);
-  $('#btn-discard').classList.toggle('free', stuck && (!TRIAL || game.swapsLeft > 0));
+  $('#btn-discard').classList.toggle('free', stuck);
   if (game.finished) statusEl.textContent = 'Bölüm bitti.';
   else if (game.isBoardFull()) statusEl.textContent = 'Tahta doldu!';
-  else if (TRIAL && game.outOfPlay) statusEl.textContent = 'Sığan karo kalmadı.';
-  else if (TRIAL && stuck) statusEl.textContent = game.stuck ? 'Hiçbir karo sığmıyor. Seçili karoyu değiştir.' : `Karo sığmıyor: özel karo${game.swapsLeft ? ' ya da değiştir' : 'nu kullan'}.`;
   else if (stuck) statusEl.textContent = 'Hiçbir karo sığmıyor. Değiştir şimdi ücretsiz.';
   else {
     const locked = game.nextLockedZone();
@@ -364,14 +360,6 @@ function afterMove(res: PlaceResult, k: string): void {
     if (res.streak > 1) parts.push(`seri ${res.streak}`);
     renderer.chainPopup(k, `+${res.bonus}`, parts.join(' · '), res.regions.length * 140 + 150);
   }
-  if (res.cleared.length) {
-    const wait = 420 + (res.regions.length - 1) * 140;
-    renderer.tilesCleared(res.cleared, wait);
-    const g = game;
-    setTimeout(() => {
-      if (g === game) sfx.clear(res.cleared.length);
-    }, wait);
-  }
   let delay = 250;
   for (const d of res.questsDone) {
     setTimeout(() => {
@@ -399,21 +387,12 @@ function afterMove(res: PlaceResult, k: string): void {
       sfx.fanfare();
     }, delay + 300);
   }
-  endIfOver();
-}
-
-/** Nothing can be played any more: the level ends after a moment. */
-function endIfOver(): void {
-  if (!game.outOfPlay) return;
-  const g = game;
-  if (TRIAL) {
+  if (game.outOfPlay) {
+    const g = game;
     setTimeout(() => {
-      if (g === game && !g.finished) renderer.banner('Yer kalmadı', true);
-    }, 1000);
+      if (g === game) levelEnd(); // unless another level was started meanwhile
+    }, 1300);
   }
-  setTimeout(() => {
-    if (g === game) levelEnd(); // unless another level was started meanwhile
-  }, TRIAL ? 2400 : 1300);
 }
 
 function discard(): void {
@@ -423,7 +402,6 @@ function discard(): void {
   rotations[selected] = 0;
   sfx.discard();
   refresh();
-  if (TRIAL) endIfOver();
 }
 
 // ---- modals -----------------------------------------------------------------
@@ -475,38 +453,7 @@ modal.addEventListener('pointerdown', (e) => {
   if (e.target === modal && modalDismissible) closeModal();
 });
 
-/** The trial's rules: the usual three, and what is new. */
-function showTrialHelp(): void {
-  localStorage.setItem(saveKey('seenHelp'), '1');
-  const specials = Object.values(SPECIAL_INFO)
-    .map((x) => `<li><b>${x.name}:</b> ${x.desc.charAt(0).toLowerCase()}${x.desc.slice(1)}</li>`)
-    .join('');
-  showModal(
-    `<h2>Boşalan tahta</h2>
-     <p>Bu bir deneme. Asıl oyundaki kayıtların etkilenmez.</p>
-     <ol class="steps">
-       <li><b>Sürükle, bırak.</b> Değen kenarların rengi aynı olmalı.</li>
-       <li><b>Bölgeyi kapat.</b> Aynı renkli parçaların her kenarı bir karoya değince bölge kapanır, puan verir ve dilimleri parlar.</li>
-       <li><b>Karoyu kaldır.</b> Bütün dilimleri parlayan karo tahtadan kalkar, yeri boşalır. Karoyu tutarken kalkacak karoların çevresi çizilir.</li>
-       <li><b>Yer bırak.</b> Hiçbir karo sığmayınca bölüm biter.</li>
-     </ol>
-     <h3>Puan</h3>
-     <p>Her renk dilimi 1 puan, ${game.bigWedges} ve daha çok dilimli bölge <b>×${BIG_MULTIPLIER}</b>. Tek karoyla ikinci bölge +${MULTI_BONUS}, art arda kapanışlar seri yapar: +${STREAK_BONUS}/seri.</p>
-     <h3>Zorluk</h3>
-     <ul>
-       <li><b>Değiştir</b> seçili karoyu yeniler. Her bölümde sınırlı hakkın var, sıkıştığında sığan bir karo verir.</li>
-       <li>Oyun ilerledikçe boşluklara uygun karolar daha seyrek gelir. Bu kural skoruna bakmaz, her oyunda aynıdır.</li>
-       <li><b>Kaya:</b> üstüne karo konmaz ama ona bakan dilimler kapanmış sayılır.</li>
-     </ul>
-     <h3>Görevler</h3>
-     <ul>${specials}</ul>`,
-    [{ label: 'Anladım', primary: true, action: () => {} }],
-    { dismissible: true },
-  );
-}
-
 function showHelp(): void {
-  if (TRIAL) return showTrialHelp();
   localStorage.setItem('sheqil.seenHelp', '1');
   const t = theme();
   const swatches = COLORS.map(({ name }, i) => {
@@ -606,7 +553,7 @@ function levelEnd(): void {
       <div class="end-score">0</div>
       <div class="goal live"></div>
       <p class="end-lines">${lines.join('<br>')}</p>
-      <p class="end-facts"><span><b>${game.regionsClosed}</b> bölge kapattın</span><span>${TRIAL ? `<b>${game.tilesCleared}</b> karo kaldırdın` : `En büyüğü <b>${game.bestRegion}</b> puan`}</span></p>
+      <p class="end-facts"><span><b>${game.regionsClosed}</b> bölge kapattın</span><span>En büyüğü <b>${game.bestRegion}</b> puan</span></p>
       <div class="actions">${first ? toNext : again('')}<div class="pair">${first ? again(' quiet') : toNext}${toMap}</div></div>
     </div>`;
   endEl.hidden = false;
@@ -809,7 +756,7 @@ function showMap(pick = nextLevel(progress).n): void {
   mapEl.innerHTML = `
     <header>
       <img src="${import.meta.env.BASE_URL}favicon.svg" alt="" draggable="false">
-      <h1>Sheqil${TRIAL ? '<small>deneme</small>' : ''}</h1>
+      <h1>Sheqil</h1>
       <span class="stars-total">${starIcon()}<span>${totalStars(progress)}/${LEVELS.length * 3}</span></span>
       <button type="button" class="icon-btn" id="map-menu" aria-label="Menü" title="Menü">${ICON.menu}</button>${back}
     </header>
@@ -1071,7 +1018,7 @@ if (location.search) history.replaceState(null, '', location.pathname);
 level = nextLevel(progress);
 startGame(randomSeed(), level.kind, level.opts);
 showMap();
-if (!localStorage.getItem(saveKey('seenHelp'))) showHelp();
+if (!localStorage.getItem('sheqil.seenHelp')) showHelp();
 // the canvas can only write in the game's typeface once it is loaded
 void document.fonts?.load("700 20px Gabarito", 'Bölüm ğış');
 

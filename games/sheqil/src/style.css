@@ -178,7 +178,6 @@ svg { width: 22px; height: 22px; flex: none; fill: none; stroke: currentColor; s
   transition: transform 0.12s;
 }
 #btn-discard svg { width: 20px; height: 20px; }
-#btn-discard:disabled { opacity: 0.45; }
 #btn-discard.free { background: var(--gold); color: var(--deep); }
 
 #drag { position: fixed; left: 0; top: 0; pointer-events: none; z-index: 5; filter: drop-shadow(0 10px 14px rgba(0, 0, 0, 0.45)); }
@@ -205,7 +204,6 @@ svg { width: 22px; height: 22px; flex: none; fill: none; stroke: currentColor; s
 }
 #map header img { width: 44px; height: 44px; }
 #map h1 { flex: 1; font-size: 38px; }
-#map h1 small { display: block; margin-top: 2px; font-size: 15px; font-weight: 600; color: var(--gold); }
 .stars-total { display: flex; align-items: center; gap: 6px; font-size: 20px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
 @media (min-aspect-ratio: 1/1) { .stars-total { order: 5; width: 100%; padding-top: 18px; } }
 #map .art { grid-area: art; padding: max(28px, env(safe-area-inset-top)) max(28px, env(safe-area-inset-right)) max(28px, env(safe-area-inset-bottom)) 36px; }
@@ -457,12 +455,4 @@ svg { width: 22px; height: 22px; flex: none; fill: none; stroke: currentColor; s
   #end h1 { padding-top: calc(env(safe-area-inset-top) + 14px); }
   #end .art { padding: 10px; }
   .end-facts { display: none; }
-}
-
-/* the trial page scores in thousands: the goal's numbers need wider parts */
-[data-trial] .goal .part { flex-grow: 1.7; }
-[data-trial] .goal .part:first-child { flex-grow: 3; }
-@media (min-aspect-ratio: 1/1) and (max-height: 520px) {
-  [data-trial] .goal .mark { gap: 2px; font-size: 13px; }
-  [data-trial] .goal .star { width: 13px; height: 13px; }
 }

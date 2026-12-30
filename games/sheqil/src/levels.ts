@@ -2,7 +2,6 @@
 // target score before the board is full; that opens the next level. Stars reward scores above the target.
 import type { GameOptions } from './game';
 import { type GridKind } from './grid';
-import { saveKey, TRIAL } from './trial';
 
 export interface LevelDef {
   /** 1-based level number. */
@@ -25,16 +24,7 @@ export const STEP_OPTS: GameOptions[] = [
   { rocks: 3, bonus: 2, noContinue: true },
 ];
 
-/** The trial: three triangle levels on the small board, each with fewer swaps and helper tiles that dry up sooner. */
-export const TRIAL_OPTS: GameOptions[] = [
-  { zones: 2, noContinue: true, clear: true, swaps: 3, ramp: 120 },
-  { zones: 2, bonus: 3, noContinue: true, clear: true, swaps: 2, ramp: 60 },
-  { zones: 2, rocks: 3, bonus: 2, noContinue: true, clear: true, swaps: 1, ramp: 60 },
-];
-/** From `scripts/sim-bosalan.ts`. */
-export const TRIAL_STARS: Array<[number, number, number]> = [[600, 1000, 1500], [650, 950, 1400], [750, 1150, 1700]];
-
-export const STEP_NAMES = TRIAL ? ['Küçük tahta', '×2 hücreler', 'Kayalar ve ×2'] : ['Küçük tahta', 'Tam tahta', 'Kayalar ve ×2'];
+export const STEP_NAMES = ['Küçük tahta', 'Tam tahta', 'Kayalar ve ×2'];
 
 /** Star thresholds per level, from `scripts/sim-levels.ts` (see TASARIM.md). */
 const STARS: Array<[number, number, number]> = [
@@ -45,9 +35,7 @@ const STARS: Array<[number, number, number]> = [
   [145, 175, 190], [390, 420, 465], [415, 450, 540],
 ];
 
-export const LEVELS: LevelDef[] = TRIAL
-  ? TRIAL_OPTS.map((opts, i) => ({ n: i + 1, kind: 'tri', step: i + 1, opts, stars: TRIAL_STARS[i] }))
-  : SHAPE_ORDER.flatMap((kind, s) =>
+export const LEVELS: LevelDef[] = SHAPE_ORDER.flatMap((kind, s) =>
   STEP_OPTS.map((opts, i) => ({ n: s * 3 + i + 1, kind, step: i + 1, opts, stars: STARS[s * 3 + i] })),
 );
 
@@ -62,7 +50,7 @@ export interface Progress {
   best: Record<number, number>;
 }
 
-const KEY = saveKey('levels');
+const KEY = 'sheqil.levels';
 
 export function loadProgress(): Progress {
   try {

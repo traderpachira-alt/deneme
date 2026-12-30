@@ -1,5 +1,5 @@
 import { GOLD, PAPER, palette } from './palette';
-import type { Cell, ClearedTile, Game, Region, Special } from './game';
+import type { Cell, Game, Region, Special } from './game';
 import { shapeFor, type GridCell, type Layout, type Pt } from './grid';
 import type { Tile } from './tiles';
 import { DECOR, type Sprite } from './decor-atlas';
@@ -48,14 +48,6 @@ export interface MovePreview {
   k: string;
   regions: Array<{ color: number; wedges: Array<[string, number]>; points: number }>;
   points: number;
-  /** Tiles that would leave the board. */
-  clears: string[];
-}
-
-/** A tile that has left the board but is still being drawn. */
-interface Leaving extends ClearedTile {
-  t0: number;
-  puffed: boolean;
 }
 
 /** A drop that did not fit: the cell, and its edges whose colours clash. */
@@ -176,8 +168,6 @@ export class Renderer {
   /** Frame time, set at the start of every draw. */
   private now = 0;
 
-  private leaving: Leaving[] = [];
-
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d')!;
@@ -208,7 +198,6 @@ export class Renderer {
 
   /** Snap the camera to its target (new game). */
   resetCamera(game: Game): void {
-    this.leaving = [];
     this.layout = game.layout;
     this.frameShape(game);
     this.cam = { ...this.camTarget };
@@ -235,10 +224,7 @@ export class Renderer {
         maxY = Math.max(maxY, p.y);
       }
     };
-    if (game.opts.clear) {
-      // the board empties and fills again: frame all of it, so the camera does not swing in and out
-      for (const c of game.cells.values()) add(c.g);
-    } else for (const c of game.cells.values()) {
+    for (const c of game.cells.values()) {
       if (!c.tile) continue;
       add(c.g);
       for (let e = 0; e < c.n; e++) {
@@ -304,31 +290,6 @@ export class Renderer {
   }
 
   // ---- effect triggers ----
-
-  /** Tiles that left the board stay visible until their regions have lit up, then shrink away one after another. */
-  tilesCleared(tiles: ClearedTile[], delay: number): void {
-    const t0 = performance.now() + delay;
-    tiles.forEach((c, i) => this.leaving.push({ ...c, t0: t0 + i * 45, puffed: false }));
-  }
-
-  private drawLeaving(game: Game): void {
-    this.leaving = this.leaving.filter((l) => this.now < l.t0 + 340 && !game.cells.get(l.k)?.tile);
-    for (const l of this.leaving) {
-      const t = Math.max(0, (this.now - l.t0) / 340);
-      // a small swell, then it shrinks to nothing
-      const s = t < 0.25 ? 1 + 0.32 * t : 1.08 * (1 - easeOutCubic((t - 0.25) / 0.75) * 0.98);
-      this.drawTile(l.k, l.tile, null, 1, s, false);
-      if (l.gold) this.goldRim(l.k, s);
-      if (t <= 0 || l.puffed) continue;
-      l.puffed = true;
-      const g = this.cell(l.k);
-      for (let i = 0; i < 9; i++) {
-        const a = Math.random() * Math.PI * 2;
-        const sp = (0.5 + Math.random() * 1.4) / 30;
-        this.particles.push({ x: g.x, y: g.y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: 0, max: 22 + Math.random() * 16, color: theme().colors[l.tile[i % l.tile.length]].light, size: (1.4 + Math.random() * 2) / 30 });
-      }
-    }
-  }
 
   tilePlaced(game: Game, k: string): void {
     const now = performance.now();
@@ -501,9 +462,7 @@ export class Renderer {
     }
   }
 
-  /** `alone`: takes the place of banners still showing. */
-  banner(text: string, alone = false): void {
-    if (alone) this.banners = [];
+  banner(text: string): void {
     this.banners.push({ text, t0: performance.now() });
   }
 
@@ -542,7 +501,6 @@ export class Renderer {
       if (c.gold) this.goldRim(c.k, sc);
       if (c.bonus) this.bonusTag(c);
     }
-    this.drawLeaving(game);
     this.drawLandings();
     this.drawLandmarks(game, dragging);
     this.drawFlashes(game);
@@ -619,15 +577,6 @@ export class Renderer {
         ctx.closePath();
         ctx.fill();
       }
-    }
-    // tiles that would leave the board get a paper-coloured rim
-    ctx.globalAlpha = 0.55 + 0.35 * pulse;
-    ctx.lineWidth = Math.max(2, this.size * 0.06);
-    ctx.strokeStyle = PAPER;
-    for (const k of pv.clears) {
-      const c = this.center(k);
-      roundedPolyPath(ctx, c.x, c.y, tileOf(this.cell(k)), this.size);
-      ctx.stroke();
     }
     // points tag above the spot
     const { x, y } = this.center(pv.k);
@@ -795,11 +744,11 @@ export class Renderer {
   }
 
   /** Draw a placed or ghost tile. Open (unscored) wedges are dimmed so closed regions stand out. */
-  drawTile(k: string, tile: Tile, scored: boolean[] | null, alpha: number, scale: number, decorated = true): void {
+  drawTile(k: string, tile: Tile, scored: boolean[] | null, alpha: number, scale: number): void {
     const g = this.cell(k);
     const { x, y } = this.center(k);
     const fade = alpha < 1 ? { into: palette().raised, amount: 1 - alpha } : undefined;
-    const decor = alpha < 1 || !decorated ? null : this.decorFor(k, tile);
+    const decor = alpha < 1 ? null : this.decorFor(k, tile);
     paintTile(this.ctx, x, y, tileOf(g), this.size * scale, tile, scored, this.skin!, this.patternsOn ? this.patterns : null, this.dpr, fade, decor);
   }
 
@@ -837,11 +786,7 @@ export class Renderer {
         ls = makeLandmarks(game, r, t.decor.landmarks[r.color] ?? [], this.now);
         this.landmarks.set(r, ls);
       }
-      // a landmark goes with its tile when that leaves the board
-      all.push(...ls.filter((l) => {
-        const c = game.cells.get(l.k)!;
-        return c.tile && c.placedTurn <= r.turn;
-      }));
+      all.push(...ls);
     }
     if (!all.length) return;
     all.sort((a, b) => a.y - b.y);
@@ -946,7 +891,7 @@ export class Renderer {
       const poly = c.g.poly;
       for (let d = 0; d < c.n; d++) {
         const n = game.neighbour(c, d)?.[0];
-        if (n && (n.zone <= c.zone || game.opts.clear)) continue;
+        if (n && n.zone <= c.zone) continue;
         // boundary between this zone and an outer zone (or the board's edge)
         const outer = n ? game.zones[n.zone] : null;
         const a = this.toScreen(poly[d].x, poly[d].y);
@@ -1149,8 +1094,6 @@ interface Decor {
 /** Something that grows on a closed region: a sprite standing on a world point. */
 interface Landmark {
   name: string;
-  /** The cell it stands on. */
-  k: string;
   x: number;
   y: number;
   /** Height in world units. */
@@ -1178,7 +1121,6 @@ function makeLandmarks(game: Game, r: Region, kinds: readonly { name: string; h:
     const kind = kinds[h % kinds.length];
     out.push({
       name: kind.name,
-      k,
       // a little towards the cell centre so it stands inside the tile
       x: g.x + (p.x - g.x) * 0.7,
       y: g.y + (p.y - g.y) * 0.7,

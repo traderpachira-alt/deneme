@@ -5,7 +5,7 @@ export default defineConfig({
   base: './',
   build: {
     target: 'es2020',
-    // trials: bosalan.html is the emptying board (see src/trial.ts), hizli.html the fast board (see src/hizli)
-    rollupOptions: { input: ['index.html', 'bosalan.html', 'hizli.html'] },
+    // hizli.html is the trial of the fast board (see src/hizli)
+    rollupOptions: { input: ['index.html', 'hizli.html'] },
   },
 });

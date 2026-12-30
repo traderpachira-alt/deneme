@@ -1,8 +1,9 @@
 // The fast trial's page: one endless round against your own record. Rules are in rules.ts.
 import { sfx } from '../audio';
 import { COLORS } from '../tiles';
-import { PAPER, palette, usePalette } from '../palette';
+import { GOLD, PAPER, palette, usePalette } from '../palette';
 import { randomSeed } from '../rng';
+import { Effects, type Pt } from './effects';
 import { BOARD, BURST, FastGame, cellAt, type Outcome, type Piece, type Spot } from './rules';
 
 const $ = <T extends HTMLElement>(s: string) => document.querySelector<T>(s)!;
@@ -26,7 +27,6 @@ let endTimer = 0;
 
 // ---------------------------------------------------------------- drawing
 
-interface Pt { x: number; y: number }
 interface Tri { x: number; y: number; poly: Pt[]; color: number; nb: (string | null)[]; k: string }
 
 const dprNow = () => Math.min(window.devicePixelRatio || 1, 3);
@@ -84,21 +84,41 @@ function shrink(loop: Pt[], d: number): Pt[] {
   });
 }
 
-/** Triangles with rounded corners; joined triangles of one colour are drawn as one shape, so groups read at a glance. */
-function paint(c: CanvasRenderingContext2D, tris: Tri[], at: (t: Tri) => { s: number; alpha: number }, toX: (x: number) => number, toY: (y: number) => number, u: number): void {
+interface Look { s: number; alpha: number; /** Tiles that move together share an object; its middle is where they scale from. */ with?: Pt }
+type Map2 = (p: Pt) => Pt;
+
+/** Add the rounded outline of joined triangles to the path. Returns its top and bottom. */
+function trace(c: CanvasRenderingContext2D, group: Tri[], map: Map2, u: number, s = 1, mid: Pt = group[0]): [number, number] {
+  let top = Infinity, bottom = -Infinity;
+  for (const loop of outline(group)) {
+    const pts = shrink(loop, GAP).map((p) => map({ x: mid.x + (p.x - mid.x) * s, y: mid.y + (p.y - mid.y) * s }));
+    const n = pts.length;
+    c.moveTo((pts[n - 1].x + pts[0].x) / 2, (pts[n - 1].y + pts[0].y) / 2);
+    pts.forEach((p, i) => {
+      c.arcTo(p.x, p.y, pts[(i + 1) % n].x, pts[(i + 1) % n].y, 0.17 * u * s);
+      top = Math.min(top, p.y);
+      bottom = Math.max(bottom, p.y);
+    });
+    c.closePath();
+  }
+  return [top, bottom];
+}
+
+/** Joined triangles of one colour are drawn as one shape, lit from above, so groups read at a glance. */
+function paint(c: CanvasRenderingContext2D, tris: Tri[], at: (t: Tri) => Look, map: Map2, u: number): void {
   const has = new Map(tris.map((t) => [t.k, t]));
   const done = new Set<Tri>();
   for (const t0 of tris) {
     if (done.has(t0)) continue;
-    const { s, alpha } = at(t0);
+    const { s, alpha, with: mate } = at(t0);
     const group = [t0];
     done.add(t0);
     // a triangle that is moving or see-through is drawn apart from its neighbours
-    if (s === 1) for (const t of group) for (const k of t.nb) {
+    if (s === 1 || mate) for (const t of group) for (const k of t.nb) {
       const o = k ? has.get(k) : undefined;
       if (!o || done.has(o) || o.color !== t0.color) continue;
       const q = at(o);
-      if (q.s !== 1 || q.alpha !== alpha) continue;
+      if (q.s !== s || q.alpha !== alpha || q.with !== mate) continue;
       done.add(o);
       group.push(o);
     }
@@ -106,13 +126,13 @@ function paint(c: CanvasRenderingContext2D, tris: Tri[], at: (t: Tri) => { s: nu
     c.globalAlpha = alpha;
     c.fillStyle = colorOf(t0.color);
     c.beginPath();
-    for (const loop of outline(group)) {
-      const pts = shrink(loop, GAP).map((p) => ({ x: toX(t0.x + (p.x - t0.x) * s), y: toY(t0.y + (p.y - t0.y) * s) }));
-      const n = pts.length;
-      c.moveTo((pts[n - 1].x + pts[0].x) / 2, (pts[n - 1].y + pts[0].y) / 2);
-      pts.forEach((p, i) => c.arcTo(p.x, p.y, pts[(i + 1) % n].x, pts[(i + 1) % n].y, 0.17 * u * s));
-      c.closePath();
-    }
+    const [top, bottom] = trace(c, group, map, u, s, mate ?? t0);
+    c.fill();
+    const shine = c.createLinearGradient(0, top, 0, bottom);
+    shine.addColorStop(0, 'rgba(255,255,255,0.2)');
+    shine.addColorStop(0.45, 'rgba(255,255,255,0)');
+    shine.addColorStop(1, 'rgba(0,0,0,0.14)');
+    c.fillStyle = shine;
     c.fill();
   }
   c.globalAlpha = 1;
@@ -158,7 +178,7 @@ function sizeCanvas(c: HTMLCanvasElement, w: number, h: number): CanvasRendering
 function drawPiece(c: HTMLCanvasElement, p: Piece, w: number, h: number, u: number): void {
   const x = sizeCanvas(c, w, h);
   const m = pieceTris(p);
-  paint(x, m.tris, () => ({ s: 1, alpha: 1 }), (v) => w / 2 + (v - m.cx) * u, (v) => h / 2 + (v - m.cy) * u, u);
+  paint(x, m.tris, () => ({ s: 1, alpha: 1 }), (v) => ({ x: w / 2 + (v.x - m.cx) * u, y: h / 2 + (v.y - m.cy) * u }), u);
 }
 
 function drawTray(): void {
@@ -175,106 +195,185 @@ function drawTray(): void {
 }
 
 // what is moving right now
-interface Leaving { tri: Tri; from: number }
-interface Bit { x: number; y: number; vx: number; vy: number; r: number; color: string; from: number }
-interface Pop { x: number; y: number; text: string; from: number; big: boolean }
+interface Leaving { tri: Tri; from: number; turn: number }
+interface Landing { keys: string[]; mid: Pt; from: number }
+interface Glint { keys: string[]; from: number }
+const fx = new Effects();
 let leaving: Leaving[] = [];
-let bits: Bit[] = [];
-let pops: Pop[] = [];
-let landed = new Map<string, number>();
+let landings: Landing[] = [];
+let glints: Glint[] = [];
 let fading = 0;
-let ghost: { piece: Piece; spot: Spot; out: Outcome } | null = null;
+let intro = 0;
+/** The rim of the board glows while a streak is alive. */
+let heat = { from: 0, to: 0, at: 0 };
+let ghost: { piece: Piece; spot: Spot; out: Outcome; at: number } | null = null;
 let raf = 0;
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 
-const LEAVE = 260;
-const LAND = 150;
-const BIT_LIFE = 480;
-const POP_LIFE = 800;
+/** Bursting triangles stand still in white for a moment (HOLD), then go one after the other from the drop point. */
+const HOLD = 70;
+const STEP = 20;
+const LEAVE = 210;
+const LAND = 190;
+const GLINT = 420;
+const INTRO = 320;
+const HEAT = 350;
 
 const X = (x: number) => ox + x * unit;
 const Y = (y: number) => oy + y * unit;
+const ramp = (now: number, from: number, ms: number) => Math.max(0, Math.min(1, (now - from) / ms));
 
-function plate(): void {
-  // the board itself: one quiet shape without cells
-  const r = HALF_W + 0.32;
+function platePath(grow = 0): void {
+  const r = HALF_W + 0.32 + grow;
+  const corner = (i: number) => ({ x: X(r * Math.cos((i * Math.PI) / 3)), y: Y(r * Math.sin((i * Math.PI) / 3)) });
   ctx.beginPath();
-  for (let i = 0; i < 6; i++) {
-    const a = (i * Math.PI) / 3, b = ((i + 1) * Math.PI) / 3;
-    const p = { x: X(r * Math.cos(a)), y: Y(r * Math.sin(a)) }, q = { x: X(r * Math.cos(b)), y: Y(r * Math.sin(b)) };
-    if (!i) { const z = (5 * Math.PI) / 3; ctx.moveTo((p.x + X(r * Math.cos(z))) / 2, (p.y + Y(r * Math.sin(z))) / 2); }
-    ctx.arcTo(p.x, p.y, q.x, q.y, unit * 0.7);
-  }
+  const a = corner(5), b = corner(0);
+  ctx.moveTo((a.x + b.x) / 2, (a.y + b.y) / 2);
+  for (let i = 0; i < 6; i++) ctx.arcTo(corner(i).x, corner(i).y, corner(i + 1).x, corner(i + 1).y, unit * 0.7);
   ctx.closePath();
+}
+
+const heatNow = (now: number) => heat.from + (heat.to - heat.from) * ramp(now, heat.at, HEAT);
+function setHeat(streak: number, now: number): void {
+  heat = { from: heatNow(now), to: streak < 2 ? 0 : Math.min(1, 0.25 + (streak - 2) * 0.15), at: now };
+}
+
+/** The board itself: one quiet shape without cells. */
+function plate(now: number): void {
+  const h = heatNow(now);
+  if (h > 0.01) {
+    // one short swell when the streak grows, then a steady glow
+    const swell = heat.to > heat.from && !calm.matches ? Math.sin(Math.PI * ramp(now, heat.at, HEAT)) : 0;
+    ctx.strokeStyle = GOLD;
+    ctx.lineJoin = 'round';
+    for (const [w, a] of [[1.7, 0.03], [1.45, 0.035], [1.2, 0.04], [0.97, 0.05], [0.75, 0.06], [0.55, 0.08], [0.36, 0.12], [0.14, 0.8]]) {
+      platePath(0.02);
+      ctx.globalAlpha = Math.min(1, a * h * (1 + swell * 0.9));
+      ctx.lineWidth = unit * w * (0.6 + 0.4 * h) * (1 + swell * 0.5);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+  }
+  platePath();
   ctx.fillStyle = palette().deep;
   ctx.fill();
 }
 
 function frame(now: number): void {
   raf = 0;
-  ctx.clearRect(0, 0, canvas.clientWidth, canvas.clientHeight);
-  plate();
-  const fade = fading ? Math.min(1, (now - fading) / 700) : 0;
+  fx.tidy(now);
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  ctx.clearRect(0, 0, w, h);
+  ctx.save();
+  const jolt = fx.offset(now);
+  ctx.translate(jolt.x, jolt.y);
+  const open = ramp(now, intro, INTRO);
+  if (open < 1) {
+    const s = 0.92 + 0.08 * (1 - (1 - open) ** 3);
+    ctx.translate(ox * (1 - s), oy * (1 - s));
+    ctx.scale(s, s);
+  }
+  plate(now);
+  ctx.save();
+  platePath();
+  ctx.clip();
+  fx.under(ctx, now);
+  ctx.restore();
+
+  const map: Map2 = (p) => fx.warp({ x: X(p.x), y: Y(p.y) }, now);
   const tris = [...game.board].map(([k, c]) => triOf(k, c));
   const g = ghost;
   const burst = new Set(g?.out.groups.flatMap((x) => x.keys));
   if (g) g.spot.keys.forEach((k, i) => tris.push(triOf(k, g.piece.cells[i].color)));
   const ghostKeys = new Set(g?.spot.keys);
+  landings = landings.filter((l) => now - l.from < LAND);
+  const landing = new Map(landings.flatMap((l) => l.keys.map((k) => [k, l] as const)));
   paint(ctx, tris, (t) => {
-    const l = landed.get(t.k);
-    const p = l === undefined ? 1 : Math.min(1, (now - l) / LAND);
-    return { s: p < 1 ? 0.8 + 0.2 * p : 1, alpha: (ghostKeys.has(t.k) && !burst.has(t.k) ? 0.6 : 1) * (1 - 0.65 * fade) };
-  }, X, Y, unit);
-  // triangles that would burst light up
-  if (burst.size) {
-    const lit = tris.filter((t) => burst.has(t.k));
-    ctx.fillStyle = PAPER;
-    ctx.globalAlpha = 0.42;
+    const alpha = ghostKeys.has(t.k) && !burst.has(t.k) ? 0.6 : 1;
+    const l = landing.get(t.k);
+    if (!l) return { s: 1, alpha };
+    // comes down from above its size, presses in, settles
+    const p = ramp(now, l.from, LAND);
+    return { s: p < 0.4 ? 1.14 - 0.22 * (p / 0.4) : 0.92 + 0.08 * Math.sin((Math.PI / 2) * ((p - 0.4) / 0.6)), alpha, with: l.mid };
+  }, map, unit);
+  for (const l of landings) {
     ctx.beginPath();
-    for (const t of lit) {
-      t.poly.forEach((p, i) => {
-        const x = X(t.x + (p.x - t.x) * 0.5), y = Y(t.y + (p.y - t.y) * 0.5);
-        if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y);
-      });
-      ctx.closePath();
-    }
+    l.keys.forEach((k) => trace(ctx, [triOf(k, 0)], map, unit, 1.04));
+    ctx.globalAlpha = 0.5 * (1 - ramp(now, l.from, LAND)) ** 2;
+    ctx.fillStyle = PAPER;
     ctx.fill();
     ctx.globalAlpha = 1;
   }
-  leaving = leaving.filter((l) => now - l.from < LEAVE);
-  for (const l of leaving) {
-    const p = Math.max(0, (now - l.from) / LEAVE);
-    const s = p < 0.3 ? 1 + 0.4 * p : 1.12 * (1 - (p - 0.3) / 0.7);
-    paint(ctx, [l.tri], () => ({ s, alpha: 1 }), X, Y, unit);
-  }
-  bits = bits.filter((b) => now - b.from < BIT_LIFE);
-  for (const b of bits) {
-    const t = (now - b.from) / BIT_LIFE;
-    if (t < 0) continue;
-    ctx.globalAlpha = 1 - t;
-    ctx.fillStyle = b.color;
-    const x = b.x + b.vx * t, y = b.y + b.vy * t + 40 * t * t, r = b.r * (1 - 0.5 * t);
-    ctx.fillRect(x - r, y - r, r * 2, r * 2);
-  }
-  ctx.globalAlpha = 1;
-  pops = pops.filter((p) => now - p.from < POP_LIFE);
-  for (const p of pops) {
-    const t = (now - p.from) / POP_LIFE;
-    ctx.globalAlpha = t < 0.7 ? 1 : (1 - t) / 0.3;
-    ctx.font = `800 ${p.big ? 40 : 30}px Gabarito, sans-serif`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.lineJoin = 'round';
-    ctx.lineWidth = 7;
-    ctx.strokeStyle = palette().deep;
-    const y = p.y - 26 * (1 - (1 - t) ** 3);
-    ctx.strokeText(p.text, p.x, y);
-    ctx.fillStyle = PAPER;
-    ctx.fillText(p.text, p.x, y);
+
+  // the end: a shade comes down over the board
+  if (fading && now > fading) {
+    const span = HALF_H * unit * 2, edge = oy - span * 0.8 + span * 1.8 * ramp(now, fading, 650);
+    const f = ctx.createLinearGradient(0, edge - span * 0.25, 0, edge + span * 0.05);
+    f.addColorStop(0, palette().deep);
+    f.addColorStop(1, `${palette().deep}00`);
+    platePath();
+    ctx.globalAlpha = 0.68;
+    ctx.fillStyle = f;
+    ctx.fill();
     ctx.globalAlpha = 1;
   }
-  for (const [k, at] of landed) if (now - at > LAND) landed.delete(k);
-  if (leaving.length || bits.length || pops.length || landed.size || (fading && fade < 1)) redraw();
+
+  // a group one triangle short of bursting catches the light once
+  glints = glints.filter((l) => now - l.from < GLINT);
+  for (const l of glints) {
+    const p = ramp(now, l.from, GLINT);
+    const group = l.keys.filter((k) => game.board.has(k)).map((k) => triOf(k, game.board.get(k)!));
+    if (!group.length) continue;
+    const gx = group.flatMap((t) => t.poly.map((q) => X(q.x))), x0 = Math.min(...gx) - unit * 2, x1 = Math.max(...gx) + unit * 2, x = x0 + (x1 - x0) * p;
+    ctx.beginPath();
+    trace(ctx, group, map, unit);
+    const y = Y(group[0].y);
+    const f = ctx.createLinearGradient(x - unit, y - unit * 0.6, x + unit, y + unit * 0.6);
+    f.addColorStop(0, 'rgba(255,255,255,0)');
+    f.addColorStop(0.5, 'rgba(255,255,255,0.6)');
+    f.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = f;
+    ctx.fill();
+  }
+
+  // what would burst glows and breathes while the piece is held over the spot
+  if (g && burst.size) {
+    const pulse = calm.matches ? 0.5 : 0.5 - 0.5 * Math.cos((now - g.at) / 130);
+    for (const o of g.out.groups) {
+      ctx.beginPath();
+      trace(ctx, o.keys.map((k) => triOf(k, o.color)), map, unit);
+      ctx.fillStyle = ctx.strokeStyle = PAPER;
+      ctx.globalAlpha = 0.2 + 0.26 * pulse;
+      ctx.fill();
+      ctx.globalAlpha = 1;
+      ctx.lineWidth = Math.max(2, unit * 0.12);
+      ctx.stroke();
+    }
+  }
+
+  leaving = leaving.filter((l) => now - l.from < LEAVE);
+  for (const l of leaving) {
+    const p = ramp(now, l.from, LEAVE);
+    // held: white and a little larger; then it turns and shrinks away
+    const s = p > 0 ? 1.12 * (1 - p * p) : 1.12;
+    const a = l.turn * p, mid = map(l.tri), cos = Math.cos(a), sin = Math.sin(a);
+    const spin: Map2 = (q) => {
+      const v = map(q), dx = v.x - mid.x, dy = v.y - mid.y;
+      return { x: mid.x + dx * cos - dy * sin, y: mid.y + dx * sin + dy * cos };
+    };
+    paint(ctx, [l.tri], () => ({ s, alpha: 1 }), spin, unit);
+    ctx.beginPath();
+    trace(ctx, [l.tri], spin, unit, s);
+    ctx.fillStyle = PAPER;
+    ctx.globalAlpha = 0.85 * (1 - p);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+  }
+  fx.over(ctx, now);
+  ctx.restore();
+  const counting = count(now);
+  const pulsing = !!burst.size && !calm.matches;
+  if (fx.active || leaving.length || landings.length || glints.length || counting || pulsing || open < 1 || now - heat.at < HEAT || (fading && now - fading < 1000)) redraw();
 }
 function redraw(): void {
   if (!raf) raf = requestAnimationFrame(frame);
@@ -290,44 +389,92 @@ function layoutBoard(): void {
   unit = Math.min((w - left - pad * 2) / (HALF_W * 2 + 0.64), (h - top - pad * 2) / (HALF_H * 2 + 0.56));
   ox = left + (w - left) / 2;
   oy = top + (h - top) / 2;
+  const score = $('#score').getBoundingClientRect(), r = canvas.getBoundingClientRect();
+  fx.target = { x: score.left - r.left + Math.min(score.width, 60) / 2, y: score.top - r.top + score.height / 2 };
+  boardTop = { y: portrait ? Math.max(top + 24, oy - HALF_H * unit - 30) : oy - HALF_H * unit * 0.6, x: ox };
   drawTray();
   redraw();
 }
 
 // ---------------------------------------------------------------- a move
 
+/** Headlines sit above the board where there is room, so they do not cover the next move. */
+let boardTop: Pt = { x: 0, y: 0 };
+const PRAISE = ['Güzel!', 'Harika!', 'Muhteşem!', 'İnanılmaz!'];
+/** How good a burst was, 0-4: its size, extra groups and the streak. Only for show; points come from the rules. */
+function praise(tiles: number, groups: number, streak: number): number {
+  const q = tiles + 3 * (groups - 1) + Math.min(6, streak - 1);
+  return q >= 13 ? 4 : q >= 10 ? 3 : q >= 8 ? 2 : q >= 6 ? 1 : 0;
+}
+
+/** Android only; iOS Safari has no vibration for web pages. */
+const buzz = (pattern: number | number[]) => { if (!sfx.isMuted()) navigator.vibrate?.(pattern); };
+
 function commit(slot: number, spot: Spot): void {
   const p = game.tray[slot]!;
   const before = new Map(game.board);
   spot.keys.forEach((k, i) => before.set(k, p.cells[i].color));
+  const hadRecord = bestAtStart > 0 && game.score > bestAtStart;
   const out = game.play(slot, spot.keys);
   const now = performance.now();
   if (!startedAt) startedAt = now;
+  const move = !calm.matches;
+  const mid = (keys: string[]): Pt => {
+    const c = keys.map(cellAt);
+    return { x: c.reduce((a, q) => a + q.x, 0) / c.length, y: c.reduce((a, q) => a + q.y, 0) / c.length };
+  };
+  const drop = mid(spot.keys);
   sfx.place();
-  if (!calm.matches) for (const k of spot.keys) if (game.board.has(k)) landed.set(k, now);
-  out.groups.forEach((g, gi) => {
-    let sx = 0, sy = 0;
-    g.keys.forEach((k, i) => {
-      const t = triOf(k, before.get(k)!);
-      sx += X(t.x); sy += Y(t.y);
-      if (calm.matches) return;
-      leaving.push({ tri: t, from: now + i * 14 });
-      for (let j = 0; j < 4; j++) {
-        const a = Math.random() * Math.PI * 2, v = 30 + Math.random() * 55;
-        bits.push({ x: X(t.x), y: Y(t.y), vx: Math.cos(a) * v, vy: Math.sin(a) * v, r: 2 + Math.random() * 3, color: colorOf(t.color), from: now + 90 + i * 14 });
-      }
-    });
-    pops.push({ x: sx / g.keys.length, y: sy / g.keys.length, text: `+${g.points}`, from: now, big: g.points >= 36 });
-    sfx.region(g.color, g.keys.length, gi);
-  });
-  if (out.groups.length) {
-    sfx.clear(out.groups.reduce((a, g) => a + g.keys.length, 0));
-    const s = $('#score');
-    s.classList.remove('pop');
-    void s.offsetWidth;
-    s.classList.add('pop');
+  buzz(8);
+  const stay = spot.keys.filter((k) => game.board.has(k));
+  if (move) {
+    if (stay.length) landings.push({ keys: stay, mid: mid(stay), from: now });
+    if (!out.groups.length) fx.thump(X(drop.x), Y(drop.y), unit, now);
+    for (const k of stay) {
+      const g = game.group(k);
+      if (g.length === BURST - 1 && !glints.some((l) => l.keys.includes(k))) glints.push({ keys: g, from: now + LAND });
+    }
   }
-  hud();
+
+  let arrive = now;
+  const tiles = out.groups.reduce((a, g) => a + g.keys.length, 0);
+  const few = tiles > 14 ? 4 : 7;
+  for (const g of out.groups) {
+    const c = mid(g.keys);
+    const px = { x: X(c.x), y: Y(c.y) };
+    if (move) {
+      const order = g.keys.map((k) => triOf(k, before.get(k)!)).sort((a, b) => Math.hypot(a.x - drop.x, a.y - drop.y) - Math.hypot(b.x - drop.x, b.y - drop.y));
+      order.forEach((tri, i) => {
+        const from = now + HOLD + i * STEP;
+        const d = Math.hypot(tri.x - c.x, tri.y - c.y) || 1;
+        leaving.push({ tri, from, turn: (i % 2 ? 1 : -1) * 0.9 });
+        fx.pop(X(tri.x), Y(tri.y), unit, tri.color, from + 30, { x: (tri.x - c.x) / d, y: (tri.y - c.y) / d }, few);
+      });
+      fx.blast(px.x, px.y, unit, g.color, g.keys.length, now + HOLD);
+      arrive = fx.orbit(order.map((t) => ({ x: X(t.x), y: Y(t.y) })), g.color, now + HOLD + 130);
+    }
+    fx.text({ ...px, text: `+${g.points}`, from: now + (move ? HOLD : 0), size: g.points >= 36 ? 42 : 30, life: 800, color: PAPER, rise: move ? 30 : 1 });
+  }
+  if (tiles) {
+    const level = praise(tiles, out.groups.length, game.streak);
+    const beat = bestAtStart > 0 && !hadRecord && game.score > bestAtStart;
+    const clean = !game.board.size;
+    sfx.burst(game.streak, tiles, level);
+    buzz(level > 1 ? [18, 30, 26] : 18);
+    if (move && level > 1) {
+      fx.addRays(X(drop.x), Y(drop.y), unit * (7 + level * 1.5), GOLD, now + HOLD);
+      fx.shake(Math.min(6, 1 + level * 1.2), now + HOLD);
+    }
+    const word = beat ? 'Yeni rekor!' : clean ? 'Tertemiz!' : level ? PRAISE[level - 1] : '';
+    if (word) fx.headline({ ...boardTop, text: word, from: now + HOLD + 60, size: beat || level > 2 ? 46 : 38, life: beat ? 1500 : 950, color: beat || clean || level > 1 ? GOLD : PAPER });
+    if (beat || clean) {
+      if (move) fx.confetti(canvas.clientWidth, unit, now + 150);
+      sfx.fanfare();
+    }
+  }
+  setHeat(game.streak, now);
+  tally = { from: shown, to: game.score, at: arrive };
+  hud(tiles > 0);
   drawTray();
   const el = slotEls[slot];
   el.classList.remove('arrive');
@@ -337,11 +484,33 @@ function commit(slot: number, spot: Spot): void {
   if (game.over) finish();
 }
 
-function hud(): void {
-  $('#score').textContent = String(game.score);
+/** Restart a CSS animation. */
+function replay(el: HTMLElement, name: string): void {
+  el.classList.remove(name);
+  void el.offsetWidth;
+  el.classList.add(name);
+}
+
+/** The score on screen runs up to the real one when the lights reach it. */
+let shown = 0;
+let tally = { from: 0, to: 0, at: 0 };
+const TALLY = 320;
+function count(now: number): boolean {
+  if (shown === tally.to) return false;
+  const p = ramp(now, tally.at, calm.matches ? 1 : TALLY);
+  if (p > 0 && shown === tally.from) replay($('#score'), 'pop');
+  shown = p >= 1 ? tally.to : Math.max(shown, Math.round(tally.from + (tally.to - tally.from) * p));
+  if (p > 0 && shown === tally.from) shown++;
+  $('#score').textContent = String(shown);
+  return shown !== tally.to;
+}
+
+function hud(burst = false): void {
   const st = $('#streak');
   st.hidden = game.streak < 2;
   st.textContent = `Seri ${game.streak}`;
+  st.style.setProperty('--hot', String(Math.min(1, game.streak / 6)));
+  if (burst && game.streak >= 2) replay(st, 'bump');
   const beaten = bestAtStart > 0 && game.score > bestAtStart;
   $('.record').classList.toggle('beaten', beaten);
   $('#record').textContent = !bestAtStart ? 'İlk tur' : beaten ? 'Yeni rekor' : `Rekor ${bestAtStart}`;
@@ -355,7 +524,13 @@ function start(seed = randomSeed()): void {
   bestAtStart = best;
   startedAt = 0;
   fading = 0;
-  leaving = []; bits = []; pops = []; landed = new Map();
+  leaving = []; landings = []; glints = [];
+  fx.clear();
+  heat = { from: 0, to: 0, at: 0 };
+  intro = calm.matches ? 0 : performance.now();
+  shown = 0;
+  tally = { from: 0, to: 0, at: 0 };
+  $('#score').textContent = '0';
   dropGhost();
   modal.hidden = true;
   hud();
@@ -484,7 +659,7 @@ function moveDrag(e: PointerEvent): void {
   if (s === (ghost?.spot ?? null)) return;
   dropGhost();
   if (s) {
-    ghost = { piece: p, spot: s, out: game.preview(p, s.keys) };
+    ghost = { piece: p, spot: s, out: game.preview(p, s.keys), at: performance.now() };
     dragEl.classList.add('snapped');
     sfx.snap();
   }
