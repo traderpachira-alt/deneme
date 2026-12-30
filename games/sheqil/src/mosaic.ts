@@ -47,6 +47,9 @@ function pieces(n: number): Piece[] {
 const ROW_Y = [0, H, H + 1, 3 * H + 1, 4 * H + 1];
 const ROW_H = [H, 1, 2 * H, H, 1 + H];
 const HEIGHT = 5 * H + 2;
+/** Distance between levels of a row. The trial has a single row, so its tiles sit closer and look larger. */
+const ROWS = Math.ceil(LEVELS.length / 3);
+const PITCH = ROWS > 1 ? 2 : 1.2;
 
 const r1 = (x: number) => Math.round(x * 10) / 10;
 const middle = (p: P[]): P => [p.reduce((a, q) => a + q[0], 0) / p.length, p.reduce((a, q) => a + q[1], 0) / p.length];
@@ -108,7 +111,7 @@ export function mosaicSvg(st: MosaicState, names: boolean): string {
   const u = 100;
   const at = (dx: number, dy: number) => (q: P): P => [(q[0] + dx + 3) * u, (q[1] + dy) * u];
   let filler = '';
-  for (const x of [-1, 1]) {
+  for (const x of ROWS > 1 ? [-1, 1] : []) {
     const [, sq, hx, rh, kl] = ROW_Y;
     const parts: P[][] = [
       [[-0.5, sq], [0.5, sq], [0.5, hx], [-0.5, hx]],
@@ -123,7 +126,7 @@ export function mosaicSvg(st: MosaicState, names: boolean): string {
   let front = '';
   for (const l of LEVELS) {
     const row = Math.floor((l.n - 1) / 3);
-    const x = ((l.n - 1) % 3) * 2 - 2;
+    const x = (((l.n - 1) % 3) - 1) * PITCH;
     const pcs = pieces(l.n);
     const to = at(x, ROW_Y[row]);
     const c = middle(pcs[0].pts.map(to));
@@ -133,7 +136,7 @@ export function mosaicSvg(st: MosaicState, names: boolean): string {
     const cls = `mz${open ? '' : ' locked'}${on ? ' on' : ''}${s ? ' won' : ''}`;
     const label = `Bölüm ${l.n}, ${LAYOUT_NAMES[l.kind]}, ${open ? `${s} yıldız` : 'kilitli'}`;
     // the touch area is the full column, wider than the small tiles
-    const hit = `<rect class="hit" x="${(x + 2) * u}" y="${r1(ROW_Y[row] * u)}" width="${2 * u}" height="${r1(ROW_H[row] * u)}"/>`;
+    const hit = `<rect class="hit" x="${r1((x + 3 - PITCH / 2) * u)}" y="${r1(ROW_Y[row] * u)}" width="${r1(PITCH * u)}" height="${r1(ROW_H[row] * u)}"/>`;
     const g = `<g class="${cls}" data-n="${l.n}" role="button" tabindex="0" aria-label="${label}" aria-pressed="${on}">${hit}${pcs
       .map((p) => pieceSvg(p, to, u, s))
       .join('')}${s ? `<circle class="hub" cx="${r1(c[0])}" cy="${r1(c[1])}" r="${row ? 25 : 20}"/>` : ''}<text x="${r1(c[0])}" y="${r1(c[1])}" dy=".35em" font-size="${row ? 33 : 29}">${l.n}</text></g>`;
@@ -141,11 +144,12 @@ export function mosaicSvg(st: MosaicState, names: boolean): string {
     else tiles += g;
   }
   const label = names
-    ? SHAPE_ORDER.map((k, i) => {
+    ? SHAPE_ORDER.slice(0, ROWS).map((k, i) => {
         const open = st.open[i * 3];
         return `<text class="row-name${open ? '' : ' locked'}" x="622" y="${r1((ROW_Y[i] + (i === 0 ? H * 0.62 : i === 4 ? 0.5 : ROW_H[i] / 2)) * u)}" dy=".35em">${LAYOUT_NAMES[k]}</text>`;
       }).join('')
     : '';
+  if (ROWS === 1) return `<svg class="mosaic" viewBox="${r1((3 - PITCH * 1.5) * u)} -4 ${r1(PITCH * 3 * u)} ${r1(H * u + 8)}">${tiles}${front}</svg>`;
   // the last row leans half a tile to the right, inside the hexagons' width
   return `<svg class="mosaic" viewBox="-4 -4 ${names ? 716 : 608} ${r1(HEIGHT * u + 8)}">${filler}${tiles}${front}${label}</svg>`;
 }

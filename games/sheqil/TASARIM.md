@@ -192,6 +192,24 @@ Günlük meydan okuma (herkese aynı tahta), sefer (sınırlı karo, seviye hede
 ## Manzaralar (v0.11)
 Ada temasında kapanan bölgeler küçük birer manzaraya dönüşüyor: Orman bölgelerinde ağaçlar, Tarla'da koyunlar, Toprak'ta altın yığınları, Su'da ördek ve kayalar. Bölge büyüdükçe daha çok (en fazla 3) süs çıkıyor; her biri küçük bir zıplamayla beliriyor ve hafifçe hareket ediyor. Karo sürüklenirken soluklaşıyorlar. Görseller yine Tiny Swords paketinden.
 
+## Deneme: boşalan tahta (`bosalan.html`)
+Block Blast incelemesinden çıkan fikir, yalnızca üçgenle. Asıl oyunun kuralları ve kayıtları değişmiyor: deneme aynı kodun ikinci sayfası (`src/trial.ts`), kendi kayıtlarını `sheqil.bosalan.*` altında tutuyor.
+- **Neden:** Asıl oyunda sıkışınca değiştirmek bedava olduğu için kaybetmek mümkün değil. Simülasyonda en puanlı hamleyi seçen bot, rastgele oynayandan iyi skor yapmıyor.
+- **Kural:** Bütün dilimleri kapanmış bölgelerde olan karo tahtadan kalkar, yeri boşalır. Tahtada karo kalmayacaksa son konan karo kalır. Hiçbir karo (özel karolar dahil) sığmayınca ve değiştirme hakkı bitince bölüm biter.
+- **Aynı kalanlar:** renk eşleştirme, bölge puanı, zincir ve seri, görevler, yıldızlar.
+- **Farklar:** Halkaların hepsi baştan açık. Değiştir puan yerine hak harcar; hiçbir karo sığmıyorsa sığan bir karo verir. Kamera sabit, tahtanın tamamını gösterir.
+- **Zorluk:** Boşluğa uygun karo verme şansı (%35) hamle sayısıyla sıfıra iner. Skora, rekora ya da başka bir şeye bakmaz.
+
+| Bölüm | Tahta | Değiştirme | Uygun karolar biter | ★ | ★★ | ★★★ |
+|---|---|---|---|---|---|---|
+| 1 | Küçük | 3 | 120. hamle | 600 | 1000 | 1500 |
+| 2 | Küçük, 3 tane ×2 | 2 | 60. hamle | 650 | 950 | 1400 |
+| 3 | Küçük, 3 kaya ve 2 tane ×2 | 1 | 60. hamle | 750 | 1150 | 1700 |
+
+- Botlarla (`npx tsx scripts/sim-bosalan.ts`) tur ortancası 75-120 hamle. Hedefi geçme oranı rastgele botta 1. bölümde yaklaşık %60, 2. bölümde %20; en puanlı hamleyi seçen botta %90 ve %65.
+- Tam tahta denendi ama turlar 200-450 hamleye uzadı.
+- Kare ve altıgende bu kuralla tahta neredeyse hiç boşalmıyor. Beğenilirse bu iki şekle ayrı bir çözüm gerekiyor.
+
 ## Yol haritası
 1. **v0.1:** altıgen tahta, halkalar, sırayla açılma, puanlama, devam, değiştirme, geri bildirim efektleri.
 2. **v0.2:** zincir bonusları, görevler, özel karolar (joker, altın; silgi v0.5'te kaldırıldı).

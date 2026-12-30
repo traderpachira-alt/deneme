@@ -125,6 +125,12 @@ export const sfx = {
       if (!clip('note', 0.42, f / NOTE_HZ, at)) tone(f, at, 0.35, 'triangle', 0.12);
     }
   },
+  /** Tiles leave the board: a quick run of rising pops, one per tile (up to six). */
+  clear(tiles: number): void {
+    for (let i = 0; i < Math.min(6, tiles); i++) {
+      if (!clip('snap', 0.55, 0.8 + i * 0.13, i * 0.045)) tone(440 * (1 + i * 0.13), i * 0.045, 0.06, 'triangle', 0.08);
+    }
+  },
   /** A mission is done. */
   quest(): void {
     if (clip('quest', 0.7)) return;

@@ -22,6 +22,8 @@ export const MULTI_BONUS = 5;
 /** ...and for each closing move in a row (streak), capped. */
 export const STREAK_BONUS = 2;
 export const STREAK_BONUS_MAX = 10;
+/** With `ramp`: the share of the helper chance that is left at the end. */
+export const HELPER_FLOOR = 0;
 export const QUEST_COUNT = 3;
 export const SPECIAL_SLOTS = 3;
 /** Mission reward when the special tray is already full. */
@@ -80,6 +82,15 @@ export interface Region {
   baseValue: number;
   big: boolean;
   points: number;
+  /** Turn on which it closed. */
+  turn: number;
+}
+
+/** A tile that has just left the board. */
+export interface ClearedTile {
+  k: string;
+  tile: Tile;
+  gold: boolean;
 }
 
 export interface PlaceResult {
@@ -91,6 +102,8 @@ export interface PlaceResult {
   streak: number;
   questsDone: QuestDone[];
   unlockedZone: number | null;
+  /** Tiles that left the board after this move (only with `clear`). */
+  cleared: ClearedTile[];
   boardFull: boolean;
 }
 
@@ -114,6 +127,15 @@ export interface GameOptions {
   shape?: BoardShape;
   /** No "continue" ring when the board is full (levels). */
   noContinue?: boolean;
+  /**
+   * The board empties (trial page): a tile whose slices are all in closed regions leaves the board, every ring is
+   * open from the start, and the game is over when nothing fits and no swaps are left.
+   */
+  clear?: boolean;
+  /** How many tiles may be swapped (with `clear`). */
+  swaps?: number;
+  /** Helper tiles get rarer: after this many moves they come at HELPER_FLOOR of their usual rate (with `clear`). */
+  ramp?: number;
 }
 
 
@@ -161,6 +183,9 @@ export class Game {
   quests: Quest[] = [];
   questsDone = 0;
   private questId = 0;
+  /** Swaps left, and tiles that left the board so far (only with `clear`). */
+  swapsLeft = 0;
+  tilesCleared = 0;
   specials: Special[] = [];
 
   constructor(seed: string, kind: GridKind = 'hex', opts: GameOptions = {}) {
@@ -171,6 +196,10 @@ export class Game {
     // hex keeps the plain seed so old hex seeds still give the same game
     this.rng = makeRng(kind === 'hex' ? seed : `${kind}:${seed}`);
     this.layout.zones.slice(0, opts.zones ?? this.layout.zones.length).forEach((z, i) => this.addZone(z, i === 0));
+    if (opts.clear) {
+      this.zones.forEach((z) => (z.unlocked = true));
+      this.swapsLeft = opts.swaps ?? 0;
+    }
     this.addFeatures();
     // The game opens with a random tile in the centre.
     const centre = this.cells.get(this.layout.start)!;
@@ -255,7 +284,8 @@ export class Game {
 
   /** Next tile for a slot: usually random, sometimes shaped to fit a tight hole. */
   private nextTile(forceFit = false): Tile {
-    if (forceFit || this.rng() < this.helperChance) {
+    const ramp = this.opts.ramp ? Math.max(HELPER_FLOOR, 1 - this.turn / this.opts.ramp) : 1;
+    if (forceFit || this.rng() < this.helperChance * ramp) {
       const t = this.fittingTile();
       if (t) return t;
     }
@@ -454,8 +484,16 @@ export class Game {
     return true;
   }
 
-  /** The game is over by itself: the board is full and cannot grow. */
+  /** Nothing in the tray, special tiles included, can go on the board. */
+  get stuck(): boolean {
+    if (this.hasAnyMove()) return false;
+    const front = this.frontier();
+    return !front.length || !this.specials.some((s) => s.kind === 'joker' || front.some((c) => this.validRotations(c.k, s.tile!).length > 0));
+  }
+
+  /** The game is over by itself: the board is full and cannot grow, or (with `clear`) nothing fits any more. */
   get outOfPlay(): boolean {
+    if (this.opts.clear) return this.stuck && (!this.swapsLeft || !this.frontier().length);
     return this.isBoardFull() && !this.canContinue();
   }
 
@@ -498,9 +536,9 @@ export class Game {
    * What placing `tile` on cell k would close, and for how many points (chain bonuses included), without changing
    * the game. Used to preview a move while the tile is held over a spot.
    */
-  preview(k: string, tile: Tile, gold = false): { regions: Array<{ color: number; wedges: WedgeRef[]; points: number }>; points: number } {
+  preview(k: string, tile: Tile, gold = false): { regions: Array<{ color: number; wedges: WedgeRef[]; points: number }>; points: number; clears: string[] } {
     const cell = this.cells.get(k);
-    if (!cell || cell.tile) return { regions: [], points: 0 };
+    if (!cell || cell.tile) return { regions: [], points: 0, clears: [] };
     const wasGold = cell.gold;
     cell.tile = tile;
     cell.gold = gold;
@@ -522,7 +560,16 @@ export class Game {
       const multi = MULTI_BONUS;
       points += multi * (regions.length - 1) + Math.min(STREAK_BONUS_MAX, STREAK_BONUS * this.streak);
     }
-    return { regions, points };
+    const clears: string[] = [];
+    if (this.opts.clear) {
+      const lit = new Map<string, number>();
+      for (const r of regions) for (const [ck] of r.wedges) lit.set(ck, (lit.get(ck) ?? 0) + 1);
+      for (const [ck, n] of lit) {
+        const c = this.cells.get(ck)!;
+        if (c.scored.filter(Boolean).length + n === c.n) clears.push(ck);
+      }
+    }
+    return { regions, points, clears };
   }
 
   /** Put a tile on the board, score closed regions, add chain bonuses, advance missions. */
@@ -577,7 +624,25 @@ export class Game {
       }
     }
 
-    return { regions, points, bonus, streak: this.streak, questsDone, unlockedZone, boardFull: this.isBoardFull() };
+    const cleared = this.opts.clear ? this.sweep(cell) : [];
+    return { regions, points, bonus, streak: this.streak, questsDone, unlockedZone, cleared, boardFull: this.isBoardFull() };
+  }
+
+  /** Take every tile whose slices all belong to closed regions off the board. `last` stays if nothing else would. */
+  private sweep(last: Cell): ClearedTile[] {
+    const done = [...this.cells.values()].filter((c) => c.tile && c.scored.every(Boolean));
+    const keep = done.length === this.placedCount ? last : null;
+    const out: ClearedTile[] = [];
+    for (const c of done) {
+      if (c === keep) continue;
+      out.push({ k: c.k, tile: c.tile!, gold: c.gold });
+      c.tile = null;
+      c.scored.fill(false);
+      c.gold = c.joker = false;
+      c.placedTurn = -1;
+    }
+    this.tilesCleared += out.length;
+    return out;
   }
 
   private makeSpecial(kind: SpecialKind): Special {
@@ -592,6 +657,13 @@ export class Game {
   /** Throw away a slot tile. When stuck it is free and the replacement is built to fit. */
   discard(slot: number): number | null {
     if (!this.slots[slot] || this.finished) return null;
+    if (this.opts.clear) {
+      if (!this.swapsLeft) return null;
+      this.swapsLeft--;
+      this.slots[slot] = this.nextTile(!this.hasAnyMove());
+      this.discards++;
+      return 0;
+    }
     const cost = this.discardCost();
     this.slots[slot] = this.nextTile(cost === 0);
     this.score -= cost;
@@ -682,7 +754,7 @@ export class Game {
     const v = this.regionValue(wedges);
     this.regionsClosed++;
     this.bestRegion = Math.max(this.bestRegion, v.points);
-    const region = { color: first.tile![wedges[0][1]], wedges, ...v };
+    const region = { color: first.tile![wedges[0][1]], wedges, ...v, turn: this.turn - 1 };
     this.closedRegions.push(region);
     return region;
   }
