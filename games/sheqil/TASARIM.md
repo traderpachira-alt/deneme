@@ -1,4 +1,4 @@
-# Sheqil: tasarım dokümanı (v0.19)
+# Sheqil: tasarım dokümanı (v0.20)
 
 Tessel'in karo eşleştirme fikrinden esinlenen ama kodu sıfırdan yazılmış bir bulmaca oyunu.
 Tessel'den kod, görsel ya da isim alınmadı.
@@ -11,6 +11,24 @@ Bir deneme olarak başladı, v0.15'te ana oyun oldu.
 - **Puan:** üçgen başına 3 (dilim başına 1), 6 ve üstü üçgende ×2. Kombo yapısı önceki oyunla aynı: aynı hamlede ek grup +5, seri başına +2 (en çok 10).
 - **Döndürmenin bedeli:** İlk halinden farklı duran parçayla yapılan hamle yarım puan verir (yukarı yuvarlanır). İlk haline ya da aynı görünen bir yöne çevrilirse tam puan. Seri etkilenmez. Döndürme her zaman açıktır, kapatma ayarı denendi ve kaldırıldı.
   - Gösterimi: tepside ve sürüklerken "½" işareti ve sönük renk; patlamada tam puan yazısı ortadan kesilip yerine yarısı çıkar, ışık ve puan topları azalır. İlk döndürmede bir kez "Döndürünce yarım puan" yazar. İlk haline dönen parça parlar ve çan çalar.
+- **Joker:** Tek üçgenlik parça yalnızca joker olarak gelir: 100, 250, 450, 700, 1000... puanda birer tane (`JOKER_FIRST`, `JOKER_GAP`, `JOKER_MORE`), istenen an kullanılır, birikir.
+  - Her boş üçgene oturur, yön aramaz. En büyük grubu kuracağı komşu rengi alır; puanı ve seriye etkisi sıradan hamle gibidir.
+  - Elde joker varken tur bitmez. Hiçbir parça sığmıyorsa kutusu parlar ve "Jokerini kullan!" yazar.
+  - Tahtanın boş köşesinde durur (telefonda sağ alt, yatayda sol alt); altında sıradaki baraj yazar.
+- **Ekranlar** (`src/hizli/ui.ts`, `style.css`):
+  - Giriş: arkada tahta kendi kendine sessizce oynar; logo, rekor, "Oyna", altında ses, müzik ve yardım. Yarım tur varsa "Devam et" ve "Yeni oyun" (tur yalnızca sayfa açıkken bekler, kaydedilmez).
+  - Oyun: ortada skor, solda rekor (seri başlayınca altındaki yazının yerini seri işareti alır), sağda duraklat.
+  - Duraklatma, yardım ve tur sonu alttan açılan kart. Ana düğme altın rengi ve hep en altta, başparmağın yakınında. Turu silen düğmeler bir kez daha sorar.
+  - Düğmeler alt kenar üzerinde durur, basınca iner. Yardım resimleri oyunun kendi çizim koduyla yapılır.
+- **Güncelleme** (`src/hizli/update.ts`): iPhone ana ekrandaki oyunu günlerce bellekte tutar ve geri dönünce yeniden yüklemez. Sayfa açılışta ve her dönüşte yayındaki sürüme bakar; farklıysa yalnızca kaybolacak bir tur yokken yenilenir (giriş ekranında, "Tekrar oyna" veya "Ana ekran"da). Numara `game.json` içindeki `version`; her yayında artırılmalı.
+- **Ses** (`src/hizli/sound.ts`): gerçek enstrüman kayıtları (marimba, el çanı, vibrafon, arp, kütük davul), ortak bir oda yankısı. Müzik ve efektler aynı tonda (do majör pentatonik); seride her patlama gamda bir basamak yukarıdan başlar. Parçayı almak ve sürüklemek sessiz.
+  - Müzik kayıt değil, sekiz akor üstüne canlı kurulan eşlik. Seri uzadıkça ritim katılır, patlamada kısa süre geri çekilir, giriş ekranında ve tur bitince boğuklaşır. Patlamalardan yaklaşık 13 dB kısık (`MUSIC`).
+- **Zorluk:** Oyuncu kendi hatasıyla kaybetmeli, dayatılan parçayla değil; ama tahta da boş kalmamalı. Tur uzunluğunu ve doluluğu parça boyundan çok renkler belirler.
+  - **Sabit parça takımı** (`SHAPES`): baklava (2), yamuk (3), üçgen ve şerit (4), uzun şerit (5), altıgen (6). Her şeklin iki sabit renk düzeni var: temiz iki blok ve sırayla dizili. Parça hep yatık gelir (düz ya da ters). Amaç, oyuncunun parçayı aramadan tanıması: 60 turda görülen farklı görünüm 339'dan 17'ye indi.
+  - Turları bitiren, sırayla dizili düzenlerdir: 15-80. hamleler arasında artıp parçaların yarısına çıkar (`MIX`). Büyük şekiller 10-90. hamleler arasında çoğalır.
+  - Tepside her zaman en çok 3 üçgenlik bir parça bulunur (`SMALL`). İki üçgenlik garanti denendi: parçaların %55'i baklava oluyordu.
+  - Tur, ortada takımdan büyük bir şekille açılır.
+- Botlarla (`npx tsx scripts/sim-hizli.ts 30 usual`) tur ortancası, hamle ve puan: aceleci 54 ve 346, olağan 96 ve 668, dikkatli 129 ve 1067. Patlayan hamle oranı %45, %58 ve %61. Botlar hamlelerin yaklaşık %80'inde döndürüyor.
 - **Joker:** Tek üçgenlik parça yalnızca joker olarak gelir: 100, 250, 450, 700, 1000... puanda birer tane (`JOKER_FIRST`, `JOKER_GAP`, `JOKER_MORE`), istenen an kullanılır, birikir.
   - Her boş üçgene oturur, yön aramaz. En büyük grubu kuracağı komşu rengi alır; puanı ve seriye etkisi sıradan hamle gibidir.
   - Elde joker varken tur bitmez. Hiçbir parça sığmıyorsa kutusu parlar ve "Jokerini kullan!" yazar.
@@ -250,7 +268,8 @@ Ada temasında kapanan bölgeler küçük birer manzaraya dönüşüyor: Orman b
 16. **v0.16:** giriş ekranı, yeni skor alanı, duraklatma, resimli yardım ve tur sonu kartı; müzik %30 kısıldı.
 17. **v0.17:** daha zor: 400 puanda beşinci renk katılıyor, tek renkli küçük parçalar kalktı, karışık renkler daha erken geliyor. Rekorlar duruyor.
 18. **v0.18:** açık kalan sayfa yeni sürümü kendisi bulup yenileniyor; sürüm numarası giriş ekranında.
-19. **v0.19 (bu sürüm):** tek üçgenlik parçalar tepsiden kalktı, puan barajlarında joker olarak geliyor.
+19. **v0.19:** tek üçgenlik parçalar tepsiden kalktı, puan barajlarında joker olarak geliyor.
+20. **v0.20 (bu sürüm):** beşinci renk kalktı; parçalar rastgele değil, altı sabit şekilden geliyor.
 
 ## Ayarlanabilir değerler
 - Oyunun değerleri `src/hizli/rules.ts` dosyasının başında. Aşağıdakiler önceki oyunun.

@@ -4,7 +4,6 @@ import { drawPiece, paint, paintJoker, pieceTris, sizeCanvas, trace, triOf, type
 import { GOLD, PAPER, palette, usePalette } from '../palette';
 import { randomSeed } from '../rng';
 import { Effects, type Pt } from './effects';
-import { COLORS, FIFTH } from './colors';
 import { look, refresh } from './update';
 import { version } from '../../game.json';
 import { $, button, closeSheet, helpBody, ICON, openSheet, sheetOpen, sureButton, tools } from './ui';
@@ -343,25 +342,19 @@ function commit(slot: number, spot: Spot): void {
     const whole = g.keys.length * TILE_POINTS * (g.keys.length >= BIG ? 2 : 1);
     if (!demo) fx.text({ ...px, text: `+${out.half && move ? whole : g.points}`, half: out.half && move ? `+${g.points}` : undefined, from: now + (move ? HOLD : 0), size: g.points >= 36 ? 42 : 30, life: out.half ? 1150 : 800, color: PAPER, rise: move ? 30 : 1 });
   }
-  const joined = game.fifthFrom === game.moves;
   const won = game.earned > earned;
-  if ((tiles || joined) && !demo) {
+  if (tiles && !demo) {
     const level = praise(tiles, out.groups.length, game.streak);
     const beat = bestAtStart > 0 && !hadRecord && game.score > bestAtStart;
     const clean = !game.board.size;
-    if (tiles) sound.burst(game.streak, tiles, level, pan, HOLD / 1000);
+    sound.burst(game.streak, tiles, level, pan, HOLD / 1000);
     buzz(level > 1 ? [18, 30, 26] : 18);
     if (move && level > 1 && !out.half) {
       fx.addRays(X(drop.x), Y(drop.y), unit * (7 + level * 1.5), GOLD, now + HOLD);
       fx.shake(Math.min(6, 1 + level * 1.2), now + HOLD);
     }
-    const word = joined ? 'Yeni renk!' : beat ? 'Yeni rekor!' : clean ? 'Tertemiz!' : won ? 'Joker kazandın!' : level ? PRAISE[level - 1] : '';
-    if (word) fx.headline({ ...boardTop, text: word, from: now + HOLD + 60, size: joined || beat || (level > 2 && !won) ? 46 : 38, life: joined || beat || won ? 1500 : 950, color: joined ? COLORS[FIFTH].base : beat || clean || won || level > 1 ? GOLD : PAPER });
-    if (joined) {
-      if (move) fx.addRays(X(0), Y(0), unit * 13, COLORS[FIFTH].light, now + HOLD);
-      sound.whole();
-      replay(slotEls[slot], 'fresh');
-    }
+    const word = beat ? 'Yeni rekor!' : clean ? 'Tertemiz!' : won ? 'Joker kazandın!' : level ? PRAISE[level - 1] : '';
+    if (word) fx.headline({ ...boardTop, text: word, from: now + HOLD + 60, size: beat || (level > 2 && !won) ? 46 : 38, life: beat || won ? 1500 : 950, color: beat || clean || won || level > 1 ? GOLD : PAPER });
     if (beat || clean) {
       if (move) fx.confetti(canvas.clientWidth, unit, now + 150);
       sound.celebrate();
@@ -382,7 +375,6 @@ function commit(slot: number, spot: Spot): void {
   if (!free) {
     turns[slot] = 0;
     slotEls[slot].classList.remove('whole');
-    if (!joined) slotEls[slot].classList.remove('fresh');
     replay(slotEls[slot], 'arrive');
   }
   // nothing fits any more, but a joker still does

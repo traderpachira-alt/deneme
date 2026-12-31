@@ -1,7 +1,6 @@
-// Rules of the game (index.html), without any drawing: pieces of 2-6 joined triangles can be turned and go
-// anywhere they fit by shape, and four or more joined triangles of one colour leave the board. Scores earn jokers: single
+// Rules of the game (index.html), without any drawing: pieces of 2-6 joined triangles from a fixed set of shapes can be
+// turned and go anywhere they fit by shape, and four or more joined triangles of one colour leave the board. Scores earn jokers: single
 // triangles that go into any gap. The round ends when no piece in the tray fits and no joker is left.
-import { FIFTH } from './colors';
 import { getLayout, type GridCell } from '../grid';
 import { makeRng, type Rng } from '../rng';
 import { MULTI_BONUS, STREAK_BONUS, STREAK_BONUS_MAX } from '../game';
@@ -12,25 +11,34 @@ export const BURST = 4;
 export const BIG = 6;
 /** One point per slice, as in the 15-level game. */
 export const TILE_POINTS = 3;
-/** Colours at the start. */
-const COLORS = FIFTH;
-/** From this score on a fifth colour joins the round. It starts at FIFTH_START of a full share and reaches it in FIFTH_RAMP moves. */
-export const FIFTH_AT = 400;
-const FIFTH_START = 0.25;
-const FIFTH_RAMP = 80;
+const COLORS = 4;
 const RINGS = 2;
-/** Share of pieces of 1 to 6 triangles (single ones only come as jokers) up to move HOLD, and from move HOLD + RAMP on. */
-const EASY = [0, 3, 4, 2, 0, 0];
-const HARD = [0, 1, 2, 4, 3, 1];
+/**
+ * The set of pieces: six shapes, each in two fixed colour layouts, so that a player soon knows them at a glance.
+ * at: cells in steps of half a side across and a third of a triangle's height down; the first one points up.
+ * clear: two blocks of colour. mixed: colours take turns. No colour has more than three triangles, so none bursts alone.
+ */
+export const SHAPES = [
+  { name: 'baklava', at: [[0, 0], [1, -1]], clear: 'AB', mixed: 'AB' },
+  { name: 'yamuk', at: [[0, 0], [1, -1], [2, 0]], clear: 'AAB', mixed: 'ABA' },
+  { name: 'üçgen', at: [[0, 0], [0, 2], [-1, 3], [1, 3]], clear: 'ABBB', mixed: 'ABAA' },
+  { name: 'şerit', at: [[0, 0], [1, -1], [2, 0], [3, -1]], clear: 'AABB', mixed: 'ABAB' },
+  { name: 'uzun şerit', at: [[0, 0], [1, -1], [2, 0], [3, -1], [4, 0]], clear: 'AAABB', mixed: 'ABABA' },
+  { name: 'altıgen', at: [[-1, -1], [0, -2], [1, -1], [1, 1], [0, 2], [-1, 1]], clear: 'AAABBB', mixed: 'ABABAB' },
+];
+/** Share of each shape up to move HOLD, and from move HOLD + RAMP on. */
+const EASY = [2, 4, 2, 1, 0, 0];
+const HARD = [1, 3, 2, 2, 2, 1];
 const HOLD = 10;
 const RAMP = 80;
-/** Share of pieces of up to three triangles that are a single colour. More of these empties the board quickly. */
-const PLAIN = 0;
-/** Between these moves pieces go from two clear blocks of colour to scattered colours. This is what ends rounds. */
+/** Between these moves the share of mixed layouts grows to MIX. This is what ends rounds. */
 const MIX_FROM = 15;
 const MIX_FULL = 80;
+const MIX = 0.5;
+/** Ways a new piece can lie: turned by 0 or 180 degrees, so a shape always comes lying flat. */
+const WAYS = [0, 3];
 /** The tray always holds a piece of at most this many triangles, so a round ends on a full board and not on big pieces. */
-const SMALL = 2;
+const SMALL = 3;
 /** Score of the first joker, the way from there to the second, and how much longer each next way is. */
 const JOKER_FIRST = 100;
 const JOKER_GAP = 150;
@@ -52,16 +60,11 @@ export const BOARD: GridCell[] = all.filter((c) => c.ring <= RINGS);
 export const cellAt = (k: string): GridCell => layout.cells.get(k)!;
 const posKey = (x: number, y: number) => `${Math.round(x * 50)},${Math.round(y * 50)}`;
 const byPos = new Map(BOARD.map((c) => [posKey(c.x, c.y), c.k]));
-const inner = all.filter((c) => c.ring <= 1);
+/** Steps of the shapes: a triangle's side is 2.2. */
+const STEP_X = 1.1;
+const STEP_Y = (1.1 * Math.sqrt(3)) / 3;
 /** A triangle with its point at the top has two corners below its centre. */
 const pointsUp = (c: GridCell) => c.poly.filter((p) => p.y < c.y).length === 1;
-
-/** How many of these cells hang together with the first one. */
-function joined(cells: GridCell[]): number {
-  const seen = new Set(cells.slice(0, 1));
-  for (const a of seen) for (const c of cells) if (a.nb.includes(c.k)) seen.add(c);
-  return seen.size;
-}
 
 /** A name for how a piece looks, wherever its first triangle is. */
 function look(cells: PieceCell[]): string {
@@ -96,8 +99,6 @@ export class FastGame {
   jokers = 0;
   earned = 0;
   nextJoker = JOKER_FIRST;
-  /** The move at which the fifth colour joined; -1 before that. */
-  fifthFrom = -1;
   private ids = 0;
 
   constructor(seed: string) {
@@ -106,17 +107,19 @@ export class FastGame {
     for (let i = 0; i < this.tray.length; i++) this.tray[i] = this.draw();
   }
 
-  /** A round opens with a small random shape in the middle. */
+  /** A round opens with one of the bigger shapes in the middle. */
   private open(): void {
-    const middle = BOARD.filter((c) => Math.hypot(c.x, c.y) < 3);
-    const ring = middle.filter((c) => Math.hypot(c.x, c.y) < 1.5);
-    let at = ring[Math.floor(this.rng() * ring.length)];
-    const c1 = Math.floor(this.rng() * COLORS);
-    const c2 = (c1 + 1 + Math.floor(this.rng() * (COLORS - 1))) % COLORS;
-    for (let i = 0; i < 40 && this.board.size < 6; i++) {
-      if (!this.board.has(at.k)) this.board.set(at.k, this.board.size < 3 ? c1 : c2);
-      const next = at.nb[Math.floor(this.rng() * 3)];
-      if (next && middle.includes(cellAt(next))) at = cellAt(next);
+    const middle = BOARD.filter((c) => Math.hypot(c.x, c.y) < 1.5);
+    const big = SHAPES.slice(2);
+    for (;;) {
+      let p = this.make(big[Math.floor(this.rng() * big.length)], false);
+      for (let i = Math.floor(this.rng() * 6); i > 0; i--) p = turned(p);
+      // as close to the middle as it goes
+      const far = (s: Spot) => { const c = s.keys.map(cellAt); return Math.hypot(c.reduce((a, q) => a + q.x, 0), c.reduce((a, q) => a + q.y, 0)); };
+      const spot = this.spots(p).filter((s) => s.keys.some((k) => middle.includes(cellAt(k)))).sort((a, b) => far(a) - far(b))[0];
+      if (!spot) continue;
+      spot.keys.forEach((k, i) => this.board.set(k, p.cells[i].color));
+      return;
     }
   }
 
@@ -125,58 +128,24 @@ export class FastGame {
     return Math.max(0, Math.min(1, (this.moves - from) / (to - from)));
   }
 
-  private randomPiece(most = EASY.length): Piece {
+  private make(shape: (typeof SHAPES)[number], mixed: boolean): Piece {
+    const a = Math.floor(this.rng() * COLORS);
+    const b = (a + 1 + Math.floor(this.rng() * (COLORS - 1))) % COLORS;
+    const layout = mixed ? shape.mixed : shape.clear;
+    const [x0, y0] = shape.at[0];
+    const cells = shape.at.map(([x, y], i) => ({ dx: (x - x0) * STEP_X, dy: (y - y0) * STEP_Y, color: layout[i] === 'A' ? a : b }));
+    return { id: ++this.ids, up: true, cells, home: look(cells) };
+  }
+
+  private randomPiece(most = 6): Piece {
     const t = this.late(HOLD, HOLD + RAMP);
-    const share = EASY.map((e, i) => (i && i < most ? e + (HARD[i] - e) * t + 0.01 : 0));
+    const share = SHAPES.map((s, i) => (s.at.length <= most ? EASY[i] + (HARD[i] - EASY[i]) * t : 0));
     let x = this.rng() * share.reduce((a, b) => a + b, 0);
-    let size = 1;
-    while (size < share.length && (x -= share[size - 1]) >= 0) size++;
-    const first = inner[Math.floor(this.rng() * inner.length)];
-    const cells = [first];
-    while (cells.length < size) {
-      const k = cells[Math.floor(this.rng() * cells.length)].nb[Math.floor(this.rng() * 3)];
-      const c = k ? layout.cells.get(k) : undefined;
-      if (c && !cells.includes(c)) cells.push(c);
-    }
-    const fifth = this.fifthFrom < 0 ? 0 : FIFTH_START + (1 - FIFTH_START) * this.late(this.fifthFrom, this.fifthFrom + FIFTH_RAMP);
-    const pick = () => Math.floor(this.rng() * (COLORS + fifth));
-    // the piece that comes with the news shows the new colour
-    const c1 = this.fifthFrom === this.moves ? FIFTH : pick();
-    let c2 = pick();
-    while (c2 === c1) c2 = pick();
-    const part = this.rng() < this.late(MIX_FROM, MIX_FULL) ? this.scatter(cells) : this.halves(cells);
-    const colors = cells.map((c) => (part.has(c) ? c1 : c2));
-    const placed = cells.map((c, i) => ({ dx: c.x - first.x, dy: c.y - first.y, color: colors[i] }));
-    return { id: ++this.ids, up: pointsUp(first), cells: placed, home: look(placed) };
-  }
-
-  /**
-   * The cells of a piece's first colour. Both colours hang together and neither can burst on its own, so a big piece
-   * is two clear blocks and not a patchwork.
-   */
-  private halves(cells: GridCell[]): Set<GridCell> {
-    const n = cells.length;
-    const whole = n < BURST && this.rng() < PLAIN;
-    const share = whole ? n : n <= 3 ? n - 1 : Math.min(BURST - 1, Math.ceil(n / 2) + (n === 4 && this.rng() < 0.5 ? 1 : 0));
-    let best = new Set(cells.slice(0, share));
-    for (let i = 0; i < 12; i++) {
-      const part = new Set([cells[Math.floor(this.rng() * n)]]);
-      for (const a of part) for (const c of cells) if (part.size < share && a.nb.includes(c.k)) part.add(c);
-      best = part;
-      const rest = cells.filter((c) => !part.has(c));
-      if (part.size === share && joined(rest) === rest.length) break;
-    }
-    return best;
-  }
-
-  /** Any split of the cells into two colours in which neither can burst on its own. */
-  private scatter(cells: GridCell[]): Set<GridCell> {
-    if (cells.length < 2) return new Set(cells);
-    const calm = (x: GridCell[]) => x.every((c) => joined([c, ...x]) < BURST);
-    for (;;) {
-      const part = cells.filter(() => this.rng() < 0.5);
-      if (part.length && part.length < cells.length && calm(part) && calm(cells.filter((c) => !part.includes(c)))) return new Set(part);
-    }
+    let i = 0;
+    while (i < share.length - 1 && (x -= share[i]) >= 0) i++;
+    let p = this.make(SHAPES[i], this.rng() < MIX * this.late(MIX_FROM, MIX_FULL));
+    for (let n = WAYS[Math.floor(this.rng() * WAYS.length)]; n > 0; n--) p = turned(p);
+    return { ...p, home: look(p.cells) };
   }
 
   private draw(): Piece {
@@ -288,8 +257,6 @@ export class FastGame {
   /** Put the piece down, take the bursting groups off and draw a new piece for the slot. */
   play(slot: number, keys: string[]): Outcome {
     const out = this.put(this.tray[slot]!, keys);
-    // only here, so that the news always comes with a piece that shows the new colour
-    if (this.fifthFrom < 0 && this.score >= FIFTH_AT) this.fifthFrom = this.moves;
     this.tray[slot] = null;
     this.tray[slot] = this.draw();
     return out;

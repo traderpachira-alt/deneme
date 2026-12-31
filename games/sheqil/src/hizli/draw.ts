@@ -1,6 +1,6 @@
 // Drawing of triangles and pieces: joined triangles of one colour are one rounded shape. Used by the board, the tray
 // and the pictures in the help.
-import { COLORS } from './colors';
+import { COLORS } from '../tiles';
 import type { Pt } from './effects';
 import { cellAt, type Piece } from './rules';
 
