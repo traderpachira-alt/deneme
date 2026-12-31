@@ -29,24 +29,6 @@ Bir deneme olarak başladı, v0.15'te ana oyun oldu.
   - Tepside her zaman en çok 3 üçgenlik bir parça bulunur (`SMALL`). İki üçgenlik garanti denendi: parçaların %55'i baklava oluyordu.
   - Tur, ortada takımdan büyük bir şekille açılır.
 - Botlarla (`npx tsx scripts/sim-hizli.ts 30 usual`) tur ortancası, hamle ve puan: aceleci 54 ve 346, olağan 96 ve 668, dikkatli 129 ve 1067. Patlayan hamle oranı %45, %58 ve %61. Botlar hamlelerin yaklaşık %80'inde döndürüyor.
-- **Joker:** Tek üçgenlik parça yalnızca joker olarak gelir: 100, 250, 450, 700, 1000... puanda birer tane (`JOKER_FIRST`, `JOKER_GAP`, `JOKER_MORE`), istenen an kullanılır, birikir.
-  - Her boş üçgene oturur, yön aramaz. En büyük grubu kuracağı komşu rengi alır; puanı ve seriye etkisi sıradan hamle gibidir.
-  - Elde joker varken tur bitmez. Hiçbir parça sığmıyorsa kutusu parlar ve "Jokerini kullan!" yazar.
-  - Tahtanın boş köşesinde durur (telefonda sağ alt, yatayda sol alt); altında sıradaki baraj yazar.
-- **Ekranlar** (`src/hizli/ui.ts`, `style.css`):
-  - Giriş: arkada tahta kendi kendine sessizce oynar; logo, rekor, "Oyna", altında ses, müzik ve yardım. Yarım tur varsa "Devam et" ve "Yeni oyun" (tur yalnızca sayfa açıkken bekler, kaydedilmez).
-  - Oyun: ortada skor, solda rekor (seri başlayınca altındaki yazının yerini seri işareti alır), sağda duraklat.
-  - Duraklatma, yardım ve tur sonu alttan açılan kart. Ana düğme altın rengi ve hep en altta, başparmağın yakınında. Turu silen düğmeler bir kez daha sorar.
-  - Düğmeler alt kenar üzerinde durur, basınca iner. Yardım resimleri oyunun kendi çizim koduyla yapılır.
-- **Güncelleme** (`src/hizli/update.ts`): iPhone ana ekrandaki oyunu günlerce bellekte tutar ve geri dönünce yeniden yüklemez. Sayfa açılışta ve her dönüşte yayındaki sürüme bakar; farklıysa yalnızca kaybolacak bir tur yokken yenilenir (giriş ekranında, "Tekrar oyna" veya "Ana ekran"da). Numara `game.json` içindeki `version`; her yayında artırılmalı.
-- **Ses** (`src/hizli/sound.ts`): gerçek enstrüman kayıtları (marimba, el çanı, vibrafon, arp, kütük davul), ortak bir oda yankısı. Müzik ve efektler aynı tonda (do majör pentatonik); seride her patlama gamda bir basamak yukarıdan başlar. Parçayı almak ve sürüklemek sessiz.
-  - Müzik kayıt değil, sekiz akor üstüne canlı kurulan eşlik. Seri uzadıkça ritim katılır, patlamada kısa süre geri çekilir, giriş ekranında ve tur bitince boğuklaşır. Patlamalardan yaklaşık 13 dB kısık (`MUSIC`).
-- **Zorluk:** Oyuncu kendi hatasıyla kaybetmeli, dayatılan parçayla değil; ama tahta da boş kalmamalı. Tur uzunluğunu ve doluluğu parça boyundan çok renkler belirler.
-  - Büyük parçalar önce iki temiz renk bloğudur, dağınık renkler sonra yavaşça gelir. Turları bitiren budur; hiç olmazsa botlar neredeyse hiç kaybetmiyor.
-  - Parçalar 10-90. hamleler arasında büyür, renkler 15-80 arasında dağılır. Tek renkli ve tek üçgenlik parça yoktur.
-  - **Beşinci renk:** Tur dört renkle başlar, 400 puanda leylak katılır (`FIFTH_AT`). "Yeni renk!" yazısı çıkar, onu getiren parça tepside parlar ve leylağı mutlaka taşır. Payı diğerlerinin dörtte birinden başlar, 80 hamlede eşitlenir. Leylak ölçülerek seçildi: üç yaygın renk körlüğünde de diğer dörtten ayrı kalır (`src/hizli/colors.ts`).
-  - Tepside her zaman en çok 2 üçgenlik bir parça bulunur; tur, tahta gerçekten dolunca biter.
-- Botlarla (`npx tsx scripts/sim-hizli.ts 30 usual`) tur ortancası, hamle ve puan: aceleci 46 ve 176, olağan 95 ve 578, dikkatli 113 ve 759; tur başına kullanılan joker 0,9, 3 ve 3,8. Jokersiz olağan 80 hamle. Botlar yarım puana rağmen hamlelerin %70-80'inde döndürüyor: yarım puanlık patlama patlamamaktan iyidir. Olağan botta 15-100. hamlelerin %2'sinde tahtanın beşte birinden azı dolu; dikkatli botta %43'ünde.
 
 # Önceki oyun: 15 bölüm (`bolumler.html`)
 Buradan "Yol haritası"na kadar olan bölümler önceki oyunu anlatır. Duruyor ama geliştirilmiyor.
