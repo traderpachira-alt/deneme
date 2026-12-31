@@ -1,6 +1,6 @@
 // Interface parts that every screen of the game shares: icons, buttons, the sheet and the pictures in the help.
 import { GOLD, PAPER, palette } from '../palette';
-import { paint, pieceTris, sizeCanvas, trace } from './draw';
+import { paint, paintJoker, pieceTris, sizeCanvas, trace } from './draw';
 import { turned, type Piece } from './rules';
 import { sound } from './sound';
 
@@ -153,6 +153,12 @@ const ART: ((c: CanvasRenderingContext2D, w: number, h: number) => void)[] = [
     c.font = '800 12px Gabarito, sans-serif';
     c.fillText('½', w * 0.89, h * 0.17);
   },
+  // joker: one triangle in every colour above the gap it fills
+  (c, w, h) => {
+    const u = h / 5.6, m = pieceTris(row(1, 1, 1, 3, 3)), x = w / 2, y = h * 0.78;
+    paint(c, m.tris.filter((t) => t.k !== '2'), () => ({ s: 1, alpha: 1 }), (v) => ({ x: x + (v.x - m.cx) * u, y: y + (v.y - m.cy) * u }), u);
+    paintJoker(c, x, h * 0.28, u * 1.15);
+  },
   // streak: every burst in a row gives more
   (c, w, h) => {
     ['+12', '+14', '+16'].forEach((t, i) => {
@@ -168,9 +174,10 @@ export function helpBody(): HTMLElement {
   const box = document.createElement('div');
   box.className = 'steps';
   const lines = [
-    ['Yerleştir', 'Sürükle, sığdığı yere bırak. Renk uyması gerekmez.'],
+    ['Yerleştir', 'Sürükle, sığdığı yere bırak. Yer kalmayınca tur biter.'],
     ['Patlat', 'Aynı renkten 4 üçgen birleşince patlar, yer açılır.'],
     ['Döndür', 'Dokun, dönsün. Dönen parça yarım puan verir.'],
+    ['Joker', 'Puan barajlarında gelir, her boşluğu doldurur.'],
     ['Seri yap', 'Art arda patlat, puanın büyüsün.'],
   ];
   lines.forEach(([name, text], i) => {

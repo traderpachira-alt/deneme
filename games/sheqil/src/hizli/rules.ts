@@ -1,5 +1,6 @@
-// Rules of the game (index.html), without any drawing: pieces of 1-6 joined triangles can be turned and go
-// anywhere they fit by shape, and four or more joined triangles of one colour leave the board. The round ends when no piece in the tray fits.
+// Rules of the game (index.html), without any drawing: pieces of 2-6 joined triangles can be turned and go
+// anywhere they fit by shape, and four or more joined triangles of one colour leave the board. Scores earn jokers: single
+// triangles that go into any gap. The round ends when no piece in the tray fits and no joker is left.
 import { FIFTH } from './colors';
 import { getLayout, type GridCell } from '../grid';
 import { makeRng, type Rng } from '../rng';
@@ -18,8 +19,8 @@ export const FIFTH_AT = 400;
 const FIFTH_START = 0.25;
 const FIFTH_RAMP = 80;
 const RINGS = 2;
-/** Share of pieces of 1 to 6 triangles up to move HOLD, and from move HOLD + RAMP on. */
-const EASY = [1, 3, 4, 2, 0, 0];
+/** Share of pieces of 1 to 6 triangles (single ones only come as jokers) up to move HOLD, and from move HOLD + RAMP on. */
+const EASY = [0, 3, 4, 2, 0, 0];
 const HARD = [0, 1, 2, 4, 3, 1];
 const HOLD = 10;
 const RAMP = 80;
@@ -30,6 +31,10 @@ const MIX_FROM = 15;
 const MIX_FULL = 80;
 /** The tray always holds a piece of at most this many triangles, so a round ends on a full board and not on big pieces. */
 const SMALL = 2;
+/** Score of the first joker, the way from there to the second, and how much longer each next way is. */
+const JOKER_FIRST = 100;
+const JOKER_GAP = 150;
+const JOKER_MORE = 50;
 /** Up to this move a new piece is redrawn if otherwise nothing in the tray would fit. */
 const SAFE_MOVES = 15;
 
@@ -87,6 +92,10 @@ export class FastGame {
   streak = 0;
   bestStreak = 0;
   burstTiles = 0;
+  /** Jokers in hand, how many were earned so far, and the score that brings the next one. */
+  jokers = 0;
+  earned = 0;
+  nextJoker = JOKER_FIRST;
   /** The move at which the fifth colour joined; -1 before that. */
   fifthFrom = -1;
   private ids = 0;
@@ -118,10 +127,10 @@ export class FastGame {
 
   private randomPiece(most = EASY.length): Piece {
     const t = this.late(HOLD, HOLD + RAMP);
-    const share = EASY.map((e, i) => (i < most ? e + (HARD[i] - e) * t + 0.01 : 0));
+    const share = EASY.map((e, i) => (i && i < most ? e + (HARD[i] - e) * t + 0.01 : 0));
     let x = this.rng() * share.reduce((a, b) => a + b, 0);
     let size = 1;
-    while (size < share.length && (x -= share[size - 1]) > 0) size++;
+    while (size < share.length && (x -= share[size - 1]) >= 0) size++;
     const first = inner[Math.floor(this.rng() * inner.length)];
     const cells = [first];
     while (cells.length < size) {
@@ -212,8 +221,41 @@ export class FastGame {
     return (this.tray[slot] = turned(this.tray[slot]!));
   }
 
-  get over(): boolean {
+  /** Nothing in the tray fits: only a joker helps now. */
+  get stuck(): boolean {
     return !this.tray.some((p) => p && this.fits(p));
+  }
+
+  get over(): boolean {
+    return this.stuck && (!this.jokers || this.board.size === BOARD.length);
+  }
+
+  /**
+   * A joker for this gap: one triangle in the colour that helps most there. That is the neighbour's colour that bursts
+   * the most, or else the one with the largest group.
+   */
+  joker(k: string): Piece {
+    const c = cellAt(k);
+    const single = (color: number): Piece => {
+      const cells = [{ dx: 0, dy: 0, color }];
+      return { id: 0, up: pointsUp(c), cells, home: look(cells) };
+    };
+    let best = single(0), most = -1;
+    for (const n of c.nb) {
+      const color = n ? this.board.get(n) : undefined;
+      if (color === undefined) continue;
+      const p = single(color);
+      this.board.set(k, color);
+      const size = this.group(k).length;
+      this.board.delete(k);
+      if (size > most) { most = size; best = p; }
+    }
+    return best;
+  }
+
+  /** Every gap on the board. */
+  gaps(): Spot[] {
+    return BOARD.filter((c) => !this.board.has(c.k)).map((c) => ({ keys: [c.k], x: c.x, y: c.y }));
   }
 
   /** Joined triangles of one colour around k. */
@@ -245,7 +287,21 @@ export class FastGame {
 
   /** Put the piece down, take the bursting groups off and draw a new piece for the slot. */
   play(slot: number, keys: string[]): Outcome {
-    const p = this.tray[slot]!;
+    const out = this.put(this.tray[slot]!, keys);
+    // only here, so that the news always comes with a piece that shows the new colour
+    if (this.fifthFrom < 0 && this.score >= FIFTH_AT) this.fifthFrom = this.moves;
+    this.tray[slot] = null;
+    this.tray[slot] = this.draw();
+    return out;
+  }
+
+  /** Put a joker into a gap. It counts as any other move. */
+  playJoker(k: string): Outcome {
+    this.jokers--;
+    return this.put(this.joker(k), [k]);
+  }
+
+  private put(p: Piece, keys: string[]): Outcome {
     const out = this.preview(p, keys);
     keys.forEach((k, i) => this.board.set(k, p.cells[i].color));
     for (const g of out.groups) for (const k of g.keys) this.board.delete(k);
@@ -254,9 +310,11 @@ export class FastGame {
     this.bestStreak = Math.max(this.bestStreak, this.streak);
     this.score += out.points;
     this.moves++;
-    if (this.fifthFrom < 0 && this.score >= FIFTH_AT) this.fifthFrom = this.moves;
-    this.tray[slot] = null;
-    this.tray[slot] = this.draw();
+    while (this.score >= this.nextJoker) {
+      this.nextJoker += JOKER_GAP + JOKER_MORE * this.earned;
+      this.earned++;
+      this.jokers++;
+    }
     return out;
   }
 }

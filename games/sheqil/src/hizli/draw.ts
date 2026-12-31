@@ -145,6 +145,32 @@ export function sizeCanvas(c: HTMLCanvasElement, w: number, h: number): CanvasRe
   return x;
 }
 
+/** The joker: one triangle in three colours, as it can become any. (x, y): its middle; u: pixels per world unit. */
+export function paintJoker(c: CanvasRenderingContext2D, x: number, y: number, u: number): void {
+  const tri = pieceTris({ id: 0, up: true, home: '', cells: [{ dx: 0, dy: 0, color: 0 }] }).tris;
+  const map: Map2 = (p) => ({ x: x + p.x * u, y: y + p.y * u });
+  const [top, right, left] = tri[0].poly.map(map);
+  const half = (a: Pt, b: Pt): Pt => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+  c.save();
+  c.beginPath();
+  const [y0, y1] = trace(c, tri, map, u);
+  c.clip();
+  [[top, half(top, right), half(left, top)], [right, half(right, left), half(top, right)], [left, half(left, top), half(right, left)]].forEach(([a, b, d], i) => {
+    c.beginPath();
+    for (const p of [a, b, { x, y }, d]) c.lineTo(p.x, p.y);
+    c.closePath();
+    c.fillStyle = colorOf([2, 0, 1][i]);
+    c.fill();
+  });
+  const shine = c.createLinearGradient(0, y0, 0, y1);
+  shine.addColorStop(0, 'rgba(255,255,255,0.2)');
+  shine.addColorStop(0.45, 'rgba(255,255,255,0)');
+  shine.addColorStop(1, 'rgba(0,0,0,0.14)');
+  c.fillStyle = shine;
+  c.fillRect(left.x, top.y, right.x - left.x, left.y - top.y);
+  c.restore();
+}
+
 export function drawPiece(c: HTMLCanvasElement, p: Piece, w: number, h: number, u: number): void {
   const x = sizeCanvas(c, w, h);
   const m = pieceTris(p);

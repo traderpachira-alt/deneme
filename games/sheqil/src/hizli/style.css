@@ -30,7 +30,7 @@ svg { stroke-linecap: round; stroke-linejoin: round; }
 /* ================= First screen ================= */
 #home { position: fixed; inset: 0; z-index: 2; display: none; pointer-events: none; }
 [data-screen='home'] #home { display: flex; flex-direction: column; justify-content: space-between; }
-[data-screen='home'] .side, [data-screen='home'] .tray { display: none; }
+[data-screen='home'] .side, [data-screen='home'] .tray, [data-screen='home'] #joker { display: none; }
 .brand { display: flex; align-items: center; justify-content: center; gap: 14px; padding-top: calc(env(safe-area-inset-top) + clamp(18px, 5dvh, 48px)); }
 .brand img { width: 62px; height: 62px; animation: drop 0.5s cubic-bezier(0.34, 1.5, 0.64, 1) backwards; }
 .brand h1 { display: flex; font-size: 66px; font-weight: 800; line-height: 1; letter-spacing: -0.01em; }
@@ -101,6 +101,23 @@ svg { stroke-linecap: round; stroke-linejoin: round; }
 .slot.fresh::after { content: ''; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 3px #b88fea, 0 0 22px #b88fea; animation: fresh 1.8s ease-out forwards; pointer-events: none; }
 @keyframes fresh { 0%, 60% { opacity: 1; } 100% { opacity: 0; } }
 
+/* ================= Joker ================= */
+/* stands in the free corner beside the board */
+#joker { position: absolute; left: var(--edge-l); bottom: 24px; display: grid; justify-items: center; gap: 5px; touch-action: none; }
+#joker i { position: relative; display: block; width: 66px; height: 66px; border-radius: 18px; background: var(--well); }
+#joker canvas { display: block; width: 100%; height: 100%; transition: opacity 0.2s, transform 0.15s; }
+#joker b { position: absolute; right: -7px; top: -7px; min-width: 25px; height: 25px; padding: 0 6px; border-radius: 13px; background: var(--gold); color: var(--deep); font-size: 17px; font-weight: 800; line-height: 25px; font-style: normal; text-align: center; }
+#joker span { font-size: 13px; font-weight: 600; line-height: 15px; color: var(--muted); white-space: nowrap; }
+#joker.none canvas { opacity: 0.32; }
+#joker.none b { display: none; }
+#joker.pressed canvas { transform: scale(1.08); }
+#joker.lifted canvas { opacity: 0.15; }
+#joker.won i { animation: jokerwon 0.7s cubic-bezier(0.34, 1.56, 0.64, 1); }
+@keyframes jokerwon { 0% { transform: scale(1); } 35% { transform: scale(1.32) rotate(-6deg); box-shadow: 0 0 30px var(--gold); } 100% { transform: none; } }
+/* the only move left */
+#joker.call i { box-shadow: 0 0 0 3px var(--gold); animation: jokercall 0.9s ease-in-out infinite alternate; }
+@keyframes jokercall { to { transform: scale(1.1); box-shadow: 0 0 0 3px var(--gold), 0 0 26px var(--gold); } }
+
 /* ================= Sheets ================= */
 #modal { background: rgba(5, 11, 18, 0.62); animation: appear 0.18s ease-out; }
 #modal.over { background: rgba(5, 11, 18, 0.35); }
@@ -132,13 +149,13 @@ svg { stroke-linecap: round; stroke-linejoin: round; }
 .step canvas { flex: none; width: 92px; height: 72px; }
 .step b { font-size: 19px; font-weight: 800; }
 .card .step p { margin-top: 2px; font-size: 15.5px; line-height: 1.32; color: var(--muted); }
-.card .help-end { font-size: 15.5px; text-align: center; color: var(--muted); margin-top: -6px; }
 
 /* ================= Upright (phones) ================= */
 @media (max-aspect-ratio: 1/1) {
   .score-row { grid-template: 'best score menu' auto / minmax(0, 1fr) auto minmax(0, 1fr); gap: 8px; }
   #score { justify-self: center; font-size: 58px; line-height: 48px; transform-origin: center; }
   #btn-menu { justify-self: end; }
+  #joker { left: auto; right: 12px; bottom: 9px; }
   .tray { padding-top: 16px; border-radius: var(--r-l) var(--r-l) 0 0; }
   [data-screen='play'] .tray { animation: sheet 0.34s cubic-bezier(0.2, 0.9, 0.3, 1); }
   .slot { max-width: 128px; }
@@ -160,11 +177,13 @@ svg { stroke-linecap: round; stroke-linejoin: round; }
   .steps { gap: 7px; }
   .step { padding: 4px 12px 4px 6px; }
   .card .step p { font-size: 15px; line-height: 1.25; }
-  .card .help-end { margin-top: 0; }
   #modal-buttons { margin-top: 16px; }
 }
 @media (max-aspect-ratio: 1/1) and (max-height: 620px) {
-  .step canvas { width: 82px; height: 64px; }
+  #joker { right: 10px; bottom: 7px; gap: 3px; }
+  #joker i { width: 52px; height: 52px; border-radius: 15px; }
+  .step canvas { width: 74px; height: 58px; }
+  .help .steps { gap: 6px; }
   .step b { font-size: 17px; }
   .card .step p { font-size: 14px; }
   .brand img { width: 50px; height: 50px; }
@@ -209,7 +228,9 @@ svg { stroke-linecap: round; stroke-linejoin: round; }
   .step b { font-size: 16px; }
   .card .step p { font-size: 13.5px; line-height: 1.2; }
   .help #modal-body { gap: 9px; }
-  .card .help-end { margin: 0; font-size: 14px; }
+  #modal.help .card { width: min(690px, 94vw); }
+  .help .steps { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .step canvas { margin-right: -4px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .brand img, .brand i, .home-panel, .tray, .card, #modal, .hud { animation: none !important; }

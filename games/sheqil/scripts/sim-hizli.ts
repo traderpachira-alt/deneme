@@ -1,6 +1,7 @@
 // Bots on the game: npx tsx scripts/sim-hizli.ts [rounds] [bot]
 // quick: looks at 6 random moves and takes the best (a hurried player). usual: at 40. careful: the best of all moves.
 // middle: how full the board is over moves 15-100, and the share of those moves with under a fifth of it taken.
+// jokers: a bot uses one only when nothing else fits, in the gap that scores most.
 // turned: moves with a turned piece (half points). At the end: how full the board was, how big the pieces left in the tray were.
 import { FastGame, BOARD, turned, isTurned, type Piece } from '../src/hizli/rules';
 const N = Number(process.argv[2] ?? 60);
@@ -10,11 +11,18 @@ for (const [bot, looks] of [['quick', 6], ['usual', 40], ['careful', Infinity]] 
   if (process.argv[3] && process.argv[3] !== bot) continue;
   const moves: number[] = [], scores: number[] = [], first: number[] = [], gaps: number[] = [], size: number[] = [], streak: number[] = [];
   const mid: number[] = [], full: number[] = [], left: number[] = [];
-  let half = 0, bursts = 0, total = 0, spots = 0;
+  let half = 0, bursts = 0, total = 0, spots = 0, used = 0;
   for (let i = 0; i < N; i++) {
     const g = new FastGame(`sim${i}`);
     let since = 0, f = 0;
     while (!g.over && g.moves < CAP) {
+      if (g.stuck) {
+        const worth = (k: string) => { const p = g.joker(k); g.board.set(k, p.cells[0].color); const n = g.group(k).length; g.board.delete(k); return n; };
+        g.playJoker(g.gaps().map((s) => s.keys[0]).sort((a, b) => worth(b) - worth(a))[0]);
+        total++;
+        used++;
+        continue;
+      }
       const all = g.tray.flatMap((p, s) => {
         const ways: Piece[] = [p!];
         for (let i = 1; i < 6; i++) ways.push(turned(ways[i - 1]));
@@ -44,5 +52,5 @@ for (const [bot, looks] of [['quick', 6], ['usual', 40], ['careful', Infinity]] 
     moves.push(g.moves); scores.push(g.score); first.push(f || g.moves); streak.push(g.bestStreak);
   }
   const avg = (x: number[]) => (x.reduce((a, b) => a + b, 0) / x.length).toFixed(2);
-  console.log(`${bot.padEnd(8)} moves ${q(moves, 0.1)}/${q(moves, 0.5)}/${q(moves, 0.9)}  score ${q(scores, 0.1)}/${q(scores, 0.5)}/${q(scores, 0.9)}  bursting ${Math.round((bursts / total) * 100)}%  streak ${q(streak, 0.5)}  turned ${Math.round((half / total) * 100)}%  middle ${Math.round(Number(avg(mid)) * 100)}% empty ${Math.round((mid.filter((x) => x < 0.2).length / mid.length) * 100)}%  end: board ${Math.round(Number(avg(full.map((x) => x * 100))))}% full, pieces of ${avg(left)}  gap ${avg(gaps)}  tiles ${avg(size)}  first burst ${q(first, 0.5)}  spots ${(spots / total).toFixed(0)}`);
+  console.log(`${bot.padEnd(8)} moves ${q(moves, 0.1)}/${q(moves, 0.5)}/${q(moves, 0.9)}  score ${q(scores, 0.1)}/${q(scores, 0.5)}/${q(scores, 0.9)}  bursting ${Math.round((bursts / total) * 100)}%  streak ${q(streak, 0.5)}  turned ${Math.round((half / total) * 100)}%  middle ${Math.round(Number(avg(mid)) * 100)}% empty ${Math.round((mid.filter((x) => x < 0.2).length / mid.length) * 100)}%  end: board ${Math.round(Number(avg(full.map((x) => x * 100))))}% full, pieces of ${avg(left)}  jokers ${(used / N).toFixed(1)}  gap ${avg(gaps)}  tiles ${avg(size)}  first burst ${q(first, 0.5)}  spots ${(spots / total).toFixed(0)}`);
 }

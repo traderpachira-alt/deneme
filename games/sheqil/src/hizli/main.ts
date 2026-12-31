@@ -1,6 +1,6 @@
 // The game's page: one endless round against your own record. Rules are in rules.ts.
 import { sound } from './sound';
-import { drawPiece, paint, pieceTris, sizeCanvas, trace, triOf, type Map2, type Tri } from './draw';
+import { drawPiece, paint, paintJoker, pieceTris, sizeCanvas, trace, triOf, type Map2, type Tri } from './draw';
 import { GOLD, PAPER, palette, usePalette } from '../palette';
 import { randomSeed } from '../rng';
 import { Effects, type Pt } from './effects';
@@ -8,10 +8,10 @@ import { COLORS, FIFTH } from './colors';
 import { look, refresh } from './update';
 import { version } from '../../game.json';
 import { $, button, closeSheet, helpBody, ICON, openSheet, sheetOpen, sureButton, tools } from './ui';
-import { BIG, BOARD, FIFTH_AT, BURST, FastGame, cellAt, isTurned, TILE_POINTS, type Outcome, type Piece, type Spot } from './rules';
+import { BIG, BOARD, BURST, FastGame, cellAt, isTurned, TILE_POINTS, type Outcome, type Piece, type Spot } from './rules';
 
 const BEST_KEY = 'sheqil.hizli.best4'; // 4: turned pieces score half
-const HELP_KEY = 'sheqil.hizli.help3'; // 3: turned pieces score half
+const HELP_KEY = 'sheqil.hizli.help4'; // 4: jokers
 /** Set once the player has been told on the board what turning costs. */
 const HALF_KEY = 'sheqil.hizli.half';
 
@@ -19,6 +19,10 @@ const stage = $('#stage');
 const canvas = $<HTMLCanvasElement>('#board');
 const ctx = canvas.getContext('2d')!;
 const slotEls = [...document.querySelectorAll<HTMLButtonElement>('.slot')];
+const jokerEl = $('#joker');
+/** The joker's place among the slots, for dragging and playing it. */
+const JOKER = slotEls.length;
+const holder = (slot: number): HTMLElement => slotEls[slot] ?? jokerEl;
 const dragEl = $('#drag');
 const dragCanvas = dragEl.querySelector('canvas')!;
 
@@ -58,6 +62,17 @@ function drawTray(): void {
     // it only fits after a turn: say so
     el.classList.toggle('turnme', !game.fitsNow(p) && game.fits(p));
   });
+}
+
+function drawJoker(): void {
+  const c = jokerEl.querySelector('canvas')!;
+  const w = c.clientWidth, h = c.clientHeight, u = w / 3.1;
+  paintJoker(sizeCanvas(c, w, h), w / 2, h / 2 + u * 0.32, u);
+  jokerEl.querySelector('b')!.textContent = String(game.jokers);
+  jokerEl.querySelector('span')!.textContent = `${game.nextJoker} puanda`;
+  jokerEl.setAttribute('aria-label', `Joker, elinde ${game.jokers} tane. Sıradaki ${game.nextJoker} puanda`);
+  jokerEl.classList.toggle('none', !game.jokers);
+  jokerEl.classList.toggle('call', game.stuck && !game.over);
 }
 
 // what is moving right now
@@ -262,7 +277,7 @@ function layoutBoard(): void {
   const score = $('#score').getBoundingClientRect(), r = canvas.getBoundingClientRect();
   fx.target = { x: score.left - r.left + (portrait ? score.width : Math.min(score.width, 60)) / 2, y: score.top - r.top + score.height / 2 };
   boardTop = { y: portrait ? Math.max(top + 24, oy - HALF_H * unit - 30) : oy - HALF_H * unit * 0.6, x: ox };
-  if (!demo) drawTray();
+  if (!demo) { drawTray(); drawJoker(); }
   redraw();
 }
 
@@ -281,11 +296,13 @@ function praise(tiles: number, groups: number, streak: number): number {
 const buzz = (pattern: number | number[]) => { if (!demo && !sound.isMuted()) navigator.vibrate?.(pattern); };
 
 function commit(slot: number, spot: Spot): void {
-  const p = game.tray[slot]!;
+  const free = slot === JOKER;
+  const p = free ? game.joker(spot.keys[0]) : game.tray[slot]!;
+  const earned = game.earned;
   const before = new Map(game.board);
   spot.keys.forEach((k, i) => before.set(k, p.cells[i].color));
   const hadRecord = bestAtStart > 0 && game.score > bestAtStart;
-  const out = game.play(slot, spot.keys);
+  const out = free ? game.playJoker(spot.keys[0]) : game.play(slot, spot.keys);
   const now = performance.now();
   const move = !calm.matches;
   const mid = (keys: string[]): Pt => {
@@ -326,19 +343,20 @@ function commit(slot: number, spot: Spot): void {
     const whole = g.keys.length * TILE_POINTS * (g.keys.length >= BIG ? 2 : 1);
     if (!demo) fx.text({ ...px, text: `+${out.half && move ? whole : g.points}`, half: out.half && move ? `+${g.points}` : undefined, from: now + (move ? HOLD : 0), size: g.points >= 36 ? 42 : 30, life: out.half ? 1150 : 800, color: PAPER, rise: move ? 30 : 1 });
   }
-  if (tiles && !demo) {
-    const joined = game.fifthFrom === game.moves;
+  const joined = game.fifthFrom === game.moves;
+  const won = game.earned > earned;
+  if ((tiles || joined) && !demo) {
     const level = praise(tiles, out.groups.length, game.streak);
     const beat = bestAtStart > 0 && !hadRecord && game.score > bestAtStart;
     const clean = !game.board.size;
-    sound.burst(game.streak, tiles, level, pan, HOLD / 1000);
+    if (tiles) sound.burst(game.streak, tiles, level, pan, HOLD / 1000);
     buzz(level > 1 ? [18, 30, 26] : 18);
     if (move && level > 1 && !out.half) {
       fx.addRays(X(drop.x), Y(drop.y), unit * (7 + level * 1.5), GOLD, now + HOLD);
       fx.shake(Math.min(6, 1 + level * 1.2), now + HOLD);
     }
-    const word = joined ? 'Yeni renk!' : beat ? 'Yeni rekor!' : clean ? 'Tertemiz!' : level ? PRAISE[level - 1] : '';
-    if (word) fx.headline({ ...boardTop, text: word, from: now + HOLD + 60, size: joined || beat || level > 2 ? 46 : 38, life: joined || beat ? 1500 : 950, color: joined ? COLORS[FIFTH].base : beat || clean || level > 1 ? GOLD : PAPER });
+    const word = joined ? 'Yeni renk!' : beat ? 'Yeni rekor!' : clean ? 'Tertemiz!' : won ? 'Joker kazandın!' : level ? PRAISE[level - 1] : '';
+    if (word) fx.headline({ ...boardTop, text: word, from: now + HOLD + 60, size: joined || beat || (level > 2 && !won) ? 46 : 38, life: joined || beat || won ? 1500 : 950, color: joined ? COLORS[FIFTH].base : beat || clean || won || level > 1 ? GOLD : PAPER });
     if (joined) {
       if (move) fx.addRays(X(0), Y(0), unit * 13, COLORS[FIFTH].light, now + HOLD);
       sound.whole();
@@ -350,17 +368,32 @@ function commit(slot: number, spot: Spot): void {
     }
   }
   if (demo) { redraw(); return; }
-  turns[slot] = 0;
   setHeat(game.streak, now);
   sound.setHeat(game.streak < 2 ? 0 : Math.min(1, game.streak / 6));
   tally = { from: shown, to: game.score, at: arrive };
   hud(tiles > 0);
   drawTray();
-  const el = slotEls[slot];
-  el.classList.remove('arrive', 'whole');
-  if (game.fifthFrom !== game.moves) el.classList.remove('fresh');
-  void el.offsetWidth;
-  el.classList.add('arrive');
+  drawJoker();
+  jokerEl.classList.remove('won');
+  if (won) {
+    sound.whole();
+    if (!game.stuck) replay(jokerEl, 'won');
+  }
+  if (!free) {
+    turns[slot] = 0;
+    slotEls[slot].classList.remove('whole');
+    if (!joined) slotEls[slot].classList.remove('fresh');
+    replay(slotEls[slot], 'arrive');
+  }
+  // nothing fits any more, but a joker still does
+  if (game.stuck && !game.over) {
+    const { moves } = game, round = game;
+    window.setTimeout(() => {
+      if (demo || game !== round || game.moves !== moves) return;
+      fx.headline({ ...boardTop, text: 'Jokerini kullan!', from: performance.now(), size: 38, life: 2000, color: GOLD });
+      redraw();
+    }, tiles ? 1400 : 250);
+  }
   redraw();
   if (game.over) finish();
 }
@@ -485,7 +518,7 @@ function runUp(el: HTMLElement, to: number): void {
 
 function help(then: () => void, label = 'Tamam'): void {
   const done = () => { localStorage.setItem(HELP_KEY, '1'); closeSheet(); then(); };
-  openSheet('help', ['<h2>Nasıl oynanır</h2>', helpBody(), `<p class="help-end">${FIFTH_AT} puanda yeni bir renk katılır. Hiçbir parça sığmayınca tur biter.</p>`], [button(label, '', done, 'primary')], done);
+  openSheet('help', ['<h2>Nasıl oynanır</h2>', helpBody()], [button(label, '', done, 'primary')], done);
 }
 
 function pause(): void {
@@ -544,7 +577,7 @@ function demoMove(): void {
 function demoStep(): void {
   if (!demo) return;
   if (!document.hidden && !sheetOpen()) {
-    if (game.moves > 40 || game.over) view(new FastGame(randomSeed()), 'home');
+    if (game.moves > 40 || game.stuck) view(new FastGame(randomSeed()), 'home');
     else demoMove();
   }
   demoTimer = window.setTimeout(demoStep, 1150);
@@ -564,7 +597,7 @@ function dropGhost(): void {
 
 function cancelDrag(): void {
   if (!drag) return;
-  slotEls[drag.slot].classList.remove('lifted', 'pressed');
+  holder(drag.slot).classList.remove('lifted', 'pressed');
   dragEl.hidden = true;
   drag = null;
   dropGhost();
@@ -572,8 +605,8 @@ function cancelDrag(): void {
 }
 
 /** The nearest spot whose piece middle is close to a point of the page. */
-function nearest(p: Piece, spots: Spot[], px: number, py: number, reach: number): Spot | null {
-  const m = pieceTris(p);
+function nearest(p: Piece | null, spots: Spot[], px: number, py: number, reach: number): Spot | null {
+  const m = p ? pieceTris(p) : { cx: 0, cy: 0 };
   const r = canvas.getBoundingClientRect();
   const wx = (px - r.left - ox) / unit - m.cx, wy = (py - r.top - oy) / unit - m.cy;
   let out: Spot | null = null, bd = reach;
@@ -610,6 +643,16 @@ function turn(slot: number): void {
   if (!calm.matches) (held ? dragCanvas : slotEls[slot].querySelector('canvas')!).animate([{ transform: 'rotate(-60deg)' }, { transform: 'rotate(6deg)', offset: 0.7 }, { transform: 'none' }], { duration: 170, easing: 'ease-out' });
 }
 
+function liftJoker(): void {
+  const w = 2.2 * unit + 8, h = 1.91 * unit + 8;
+  dragCanvas.style.width = `${w}px`;
+  dragCanvas.style.height = `${h}px`;
+  paintJoker(sizeCanvas(dragCanvas, w, h), w / 2, 4 + 1.27 * unit, unit);
+  dragEl.classList.remove('half');
+  drag!.cx = w / 2;
+  drag!.cy = h / 2;
+}
+
 function liftPiece(p: Piece): void {
   const m = pieceTris(p);
   const w = m.w * unit + 8, h = m.h * unit + 8;
@@ -623,14 +666,16 @@ function liftPiece(p: Piece): void {
 
 function follow(): void {
   const d = drag!;
-  const p = game.tray[d.slot]!;
+  // the joker has no colour or direction of its own: both come from the gap it is over
+  const own = d.slot === JOKER ? null : game.tray[d.slot]!;
   // a finger would cover the piece, so it floats above it
   const x = d.x, y = d.y - (d.touch ? d.cy + 34 : 0);
   dragEl.style.transform = `translate(${x - d.cx}px, ${y - d.cy}px)`;
-  const s = nearest(p, d.spots, x, y, 1.25);
+  const s = nearest(own, d.spots, x, y, own ? 1.25 : 1.6);
   if (s !== (ghost?.spot ?? null)) {
     dropGhost();
     if (s) {
+      const p = own ?? game.joker(s.keys[0]);
       ghost = { piece: p, spot: s, out: game.preview(p, s.keys), at: performance.now() };
       dragEl.classList.add('snapped');
     }
@@ -645,21 +690,29 @@ function moveDrag(e: PointerEvent): void {
   if (!d.moved) {
     if (Math.hypot(d.x - d.sx, d.y - d.sy) < 8) return;
     d.moved = true;
-    liftPiece(game.tray[d.slot]!);
+    if (d.slot === JOKER) liftJoker(); else liftPiece(game.tray[d.slot]!);
     dragEl.hidden = false;
-    slotEls[d.slot].classList.add('lifted');
+    holder(d.slot).classList.add('lifted');
   }
   follow();
 }
 
+/** A tap on the joker says what it is for. */
+function tellJoker(): void {
+  if (ended) return;
+  fx.headline({ ...boardTop, text: game.jokers ? 'Bir boşluğa sürükle' : `Joker ${game.nextJoker} puanda`, from: performance.now(), size: 28, life: 1600, color: PAPER });
+  redraw();
+}
+
 // drag to place, tap to turn
-slotEls.forEach((el, slot) => {
+[...slotEls, jokerEl].forEach((el, slot) => {
+  const tap = () => { if (slot === JOKER) tellJoker(); else turn(slot); };
   el.addEventListener('pointerdown', (e) => {
     if (drag || ended || sheetOpen() || e.button) return;
     const p = game.tray[slot];
-    if (!p) return;
+    if (slot === JOKER ? !game.jokers : !p) { tap(); return; }
     e.preventDefault();
-    drag = { slot, id: e.pointerId, spots: game.spots(p), sx: e.clientX, sy: e.clientY, x: e.clientX, y: e.clientY, moved: false, touch: e.pointerType !== 'mouse', cx: 0, cy: 0 };
+    drag = { slot, id: e.pointerId, spots: p ? game.spots(p) : game.gaps(), sx: e.clientX, sy: e.clientY, x: e.clientX, y: e.clientY, moved: false, touch: e.pointerType !== 'mouse', cx: 0, cy: 0 };
     el.setPointerCapture(e.pointerId);
     el.classList.add('pressed');
   });
@@ -674,12 +727,13 @@ slotEls.forEach((el, slot) => {
     const { moved } = drag;
     const g = ghost;
     cancelDrag();
-    if (g) commit(slot, g.spot); else if (!moved) turn(slot);
+    if (g) commit(slot, g.spot); else if (!moved) tap();
   });
   el.addEventListener('pointercancel', (e) => { if (drag?.id === e.pointerId) cancelDrag(); });
   // keyboard: Enter or Space turns the piece
-  el.addEventListener('click', (e) => { if (e.detail === 0 && !sheetOpen()) turn(slot); });
+  el.addEventListener('click', (e) => { if (e.detail === 0 && !sheetOpen()) tap(); });
 });
+jokerEl.addEventListener('animationend', () => jokerEl.classList.remove('won'));
 // while a piece is held: a second finger, the right button, the wheel or R turns it
 window.addEventListener('pointerdown', (e) => { if (drag?.moved && e.pointerId !== drag.id) turn(drag.slot); });
 window.addEventListener('keydown', (e) => { if (drag?.moved && !e.repeat && e.key.toLowerCase() === 'r') turn(drag.slot); });
@@ -716,6 +770,7 @@ Object.assign(window, {
     start,
     home: goHome,
     commit,
+    gap: (s: Spot) => { const r = canvas.getBoundingClientRect(); return { x: r.left + X(s.x), y: r.top + Y(s.y), u: unit }; },
     middle: (slot: number, s: Spot) => { const m = pieceTris(game.tray[slot]!); const r = canvas.getBoundingClientRect(); return { x: r.left + X(s.x + m.cx), y: r.top + Y(s.y + m.cy), h: m.h * unit }; },
   },
 });
