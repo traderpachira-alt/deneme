@@ -47,6 +47,7 @@ svg { stroke-linecap: round; stroke-linejoin: round; }
   padding: 20px var(--edge-r) var(--edge-b) var(--edge-l); background: var(--deep); border-radius: var(--r-l) var(--r-l) 0 0;
   animation: sheet 0.34s cubic-bezier(0.2, 0.9, 0.3, 1);
 }
+#version { position: absolute; top: calc(env(safe-area-inset-top) + 8px); right: calc(env(safe-area-inset-right) + 14px); font-size: 13px; font-weight: 600; color: var(--muted); }
 #home-best { display: flex; align-items: center; justify-content: center; gap: 9px; min-height: 34px; font-variant-numeric: tabular-nums; }
 #home-best svg { width: 30px; height: 30px; }
 #home-best b { font-size: 34px; font-weight: 800; line-height: 1; }

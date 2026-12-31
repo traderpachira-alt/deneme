@@ -1,5 +1,6 @@
 {
   "title": "Sheqil",
   "description": "Parçaları sürükleyip yerleştir, aynı renkten dört üçgeni birleştir, patlat ve yer aç. Tek tur, tek rekor.",
-  "status": "v0.17: beşinci renk ve daha zor turlar"
+  "version": "0.18",
+  "status": "v0.18: beşinci renk, kendini güncelleyen sayfa"
 }

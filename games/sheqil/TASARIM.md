@@ -1,4 +1,4 @@
-# Sheqil: tasarım dokümanı (v0.17)
+# Sheqil: tasarım dokümanı (v0.18)
 
 Tessel'in karo eşleştirme fikrinden esinlenen ama kodu sıfırdan yazılmış bir bulmaca oyunu.
 Tessel'den kod, görsel ya da isim alınmadı.
@@ -16,6 +16,7 @@ Bir deneme olarak başladı, v0.15'te ana oyun oldu.
   - Oyun: ortada skor, solda rekor (seri başlayınca altındaki yazının yerini seri işareti alır), sağda duraklat.
   - Duraklatma, yardım ve tur sonu alttan açılan kart. Ana düğme altın rengi ve hep en altta, başparmağın yakınında. Turu silen düğmeler bir kez daha sorar.
   - Düğmeler alt kenar üzerinde durur, basınca iner. Yardım resimleri oyunun kendi çizim koduyla yapılır.
+- **Güncelleme** (`src/hizli/update.ts`): iPhone ana ekrandaki oyunu günlerce bellekte tutar ve geri dönünce yeniden yüklemez. Sayfa açılışta ve her dönüşte yayındaki sürüme bakar; farklıysa yalnızca kaybolacak bir tur yokken yenilenir (giriş ekranında, "Tekrar oyna" veya "Ana ekran"da). Numara `game.json` içindeki `version`; her yayında artırılmalı.
 - **Ses** (`src/hizli/sound.ts`): gerçek enstrüman kayıtları (marimba, el çanı, vibrafon, arp, kütük davul), ortak bir oda yankısı. Müzik ve efektler aynı tonda (do majör pentatonik); seride her patlama gamda bir basamak yukarıdan başlar. Parçayı almak ve sürüklemek sessiz.
   - Müzik kayıt değil, sekiz akor üstüne canlı kurulan eşlik. Seri uzadıkça ritim katılır, patlamada kısa süre geri çekilir, giriş ekranında ve tur bitince boğuklaşır. Patlamalardan yaklaşık 13 dB kısık (`MUSIC`).
 - **Zorluk:** Oyuncu kendi hatasıyla kaybetmeli, dayatılan parçayla değil; ama tahta da boş kalmamalı. Tur uzunluğunu ve doluluğu parça boyundan çok renkler belirler.
@@ -243,7 +244,8 @@ Ada temasında kapanan bölgeler küçük birer manzaraya dönüşüyor: Orman b
 14. **v0.14:** yeni arayüz (karo atölyesi): mozaik harita, hedef çubuğu, boyanan karolu bölüm sonu, şekle göre zemin rengi, Gabarito yazı tipi; Kare + üçgen'in adı Kilim oldu.
 15. **v0.15:** hızlı tahta ana oyun oldu; 15 bölümlük oyun `bolumler.html` adresine taşındı.
 16. **v0.16:** giriş ekranı, yeni skor alanı, duraklatma, resimli yardım ve tur sonu kartı; müzik %30 kısıldı.
-17. **v0.17 (bu sürüm):** daha zor: 400 puanda beşinci renk katılıyor, tek renkli küçük parçalar kalktı, karışık renkler daha erken geliyor. Rekorlar duruyor.
+17. **v0.17:** daha zor: 400 puanda beşinci renk katılıyor, tek renkli küçük parçalar kalktı, karışık renkler daha erken geliyor. Rekorlar duruyor.
+18. **v0.18 (bu sürüm):** açık kalan sayfa yeni sürümü kendisi bulup yenileniyor; sürüm numarası giriş ekranında.
 
 ## Ayarlanabilir değerler
 - Oyunun değerleri `src/hizli/rules.ts` dosyasının başında. Aşağıdakiler önceki oyunun.

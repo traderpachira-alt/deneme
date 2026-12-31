@@ -5,6 +5,8 @@ import { GOLD, PAPER, palette, usePalette } from '../palette';
 import { randomSeed } from '../rng';
 import { Effects, type Pt } from './effects';
 import { COLORS, FIFTH } from './colors';
+import { look, refresh } from './update';
+import { version } from '../../game.json';
 import { $, button, closeSheet, helpBody, ICON, openSheet, sheetOpen, sureButton, tools } from './ui';
 import { BIG, BOARD, FIFTH_AT, BURST, FastGame, cellAt, isTurned, TILE_POINTS, type Outcome, type Piece, type Spot } from './rules';
 
@@ -460,7 +462,7 @@ function finish(): void {
     openSheet(
       `over${record ? ' won' : ''}`,
       [`<div class="over-head">${record && bestAtStart ? ICON.crown : ''}<h2>${record && bestAtStart ? 'Yeni rekor!' : 'Yer kalmadı'}</h2></div><b class="over-score">${score}</b><p class="over-line">${line}</p><div class="facts">${fact(moves, 'Hamle')}${fact(bestStreak, 'En uzun seri')}${fact(burstTiles, 'Patlayan üçgen')}</div>`],
-      [button('Ana ekran', ICON.home, goHome, 'square'), button('Tekrar oyna', ICON.again, () => { start(); sound.go(); }, 'primary')],
+      [button('Ana ekran', ICON.home, goHome, 'square'), button('Tekrar oyna', ICON.again, () => { if (refresh()) return; start(); sound.go(); }, 'primary')],
       null,
     );
     runUp($('.over-score'), score);
@@ -512,6 +514,7 @@ function goHome(): void {
   // without motion: a still picture of a round
   if (calm.matches) for (let i = 0; i < 9; i++) demoMove();
   else demoTimer = window.setTimeout(demoStep, 900);
+  if (!held) refresh();
 }
 
 function resume(): void {
@@ -695,8 +698,15 @@ window.addEventListener('resize', layoutBoard);
 new ResizeObserver(layoutBoard).observe(stage);
 
 usePalette('tri');
+$('#version').textContent = `v${version}`;
 $('#home-tools').append(tools(() => help(() => {})));
 goHome();
+/** Nothing to lose: the first screen, with no round waiting and nothing open. */
+const free = () => demo && !held && !sheetOpen();
+const lookForUpdate = () => void look(free);
+lookForUpdate();
+document.addEventListener('visibilitychange', lookForUpdate);
+window.addEventListener('pageshow', lookForUpdate);
 void document.fonts?.ready.then(layoutBoard);
 
 // for the automatic checks
