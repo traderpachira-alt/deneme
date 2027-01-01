@@ -14,25 +14,21 @@ export const TILE_POINTS = 3;
 const COLORS = 4;
 const RINGS = 2;
 /**
- * The set of pieces: four shapes, each in two fixed colour layouts, so that a player soon knows them at a glance.
+ * The set of pieces: four shapes, each always two clear blocks of colour, so that a player soon knows them at a glance.
  * at: cells in steps of half a side across and a third of a triangle's height down; the first one points up.
- * clear: two blocks of colour. mixed: colours take turns. No colour has more than three triangles, so none bursts alone.
+ * colors: each colour hangs together (never more than two blocks) and has at most three triangles, so none bursts alone.
  */
 export const SHAPES = [
-  { name: 'baklava', at: [[0, 0], [1, -1]], clear: 'AB', mixed: 'AB' },
-  { name: 'yamuk', at: [[0, 0], [1, -1], [2, 0]], clear: 'AAB', mixed: 'ABA' },
-  { name: 'üçgen', at: [[0, 0], [0, 2], [-1, 3], [1, 3]], clear: 'ABBB', mixed: 'ABAA' },
-  { name: 'şerit', at: [[0, 0], [1, -1], [2, 0], [3, -1]], clear: 'AABB', mixed: 'ABAB' },
+  { name: 'baklava', at: [[0, 0], [1, -1]], colors: 'AB' },
+  { name: 'yamuk', at: [[0, 0], [1, -1], [2, 0]], colors: 'AAB' },
+  { name: 'üçgen', at: [[0, 0], [0, 2], [-1, 3], [1, 3]], colors: 'ABBB' },
+  { name: 'şerit', at: [[0, 0], [1, -1], [2, 0], [3, -1]], colors: 'AABB' },
 ];
 /** Share of each shape up to move HOLD, and from move HOLD + RAMP on. */
 const EASY = [2, 4, 2, 1];
 const HARD = [1, 3, 3, 3];
 const HOLD = 10;
 const RAMP = 80;
-/** Between these moves the share of mixed layouts grows to MIX. This is what ends rounds. */
-const MIX_FROM = 15;
-const MIX_FULL = 80;
-const MIX = 0.5;
 /** Ways a new piece can lie: turned by 0 or 180 degrees, so a shape always comes lying flat. */
 const WAYS = [0, 3];
 /** The tray always holds a piece of at most this many triangles, so a round ends on a full board and not on big pieces. */
@@ -110,7 +106,7 @@ export class FastGame {
     const middle = BOARD.filter((c) => Math.hypot(c.x, c.y) < 1.5);
     const big = SHAPES.slice(2);
     for (;;) {
-      let p = this.make(big[Math.floor(this.rng() * big.length)], false);
+      let p = this.make(big[Math.floor(this.rng() * big.length)]);
       for (let i = Math.floor(this.rng() * 6); i > 0; i--) p = turned(p);
       // as close to the middle as it goes
       const far = (s: Spot) => { const c = s.keys.map(cellAt); return Math.hypot(c.reduce((a, q) => a + q.x, 0), c.reduce((a, q) => a + q.y, 0)); };
@@ -126,12 +122,11 @@ export class FastGame {
     return Math.max(0, Math.min(1, (this.moves - from) / (to - from)));
   }
 
-  private make(shape: (typeof SHAPES)[number], mixed: boolean): Piece {
+  private make(shape: (typeof SHAPES)[number]): Piece {
     const a = Math.floor(this.rng() * COLORS);
     const b = (a + 1 + Math.floor(this.rng() * (COLORS - 1))) % COLORS;
-    const layout = mixed ? shape.mixed : shape.clear;
     const [x0, y0] = shape.at[0];
-    const cells = shape.at.map(([x, y], i) => ({ dx: (x - x0) * STEP_X, dy: (y - y0) * STEP_Y, color: layout[i] === 'A' ? a : b }));
+    const cells = shape.at.map(([x, y], i) => ({ dx: (x - x0) * STEP_X, dy: (y - y0) * STEP_Y, color: shape.colors[i] === 'A' ? a : b }));
     return { id: ++this.ids, up: true, cells, home: look(cells) };
   }
 
@@ -141,7 +136,7 @@ export class FastGame {
     let x = this.rng() * share.reduce((a, b) => a + b, 0);
     let i = 0;
     while (i < share.length - 1 && (x -= share[i]) >= 0) i++;
-    let p = this.make(SHAPES[i], this.rng() < MIX * this.late(MIX_FROM, MIX_FULL));
+    let p = this.make(SHAPES[i]);
     for (let n = WAYS[Math.floor(this.rng() * WAYS.length)]; n > 0; n--) p = turned(p);
     return { ...p, home: look(p.cells) };
   }

@@ -1,6 +1,6 @@
 {
   "title": "Sheqil",
   "description": "Parçaları sürükleyip yerleştir, aynı renkten dört üçgeni birleştir, patlat ve yer aç. Tek tur, tek rekor.",
-  "version": "0.21",
-  "status": "v0.21: dört sabit şekil, daha seri oyun"
+  "version": "0.22",
+  "status": "v0.22: her parça iki renk, iki kesit"
 }

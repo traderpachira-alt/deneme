@@ -696,9 +696,11 @@ function tellJoker(): void {
   redraw();
 }
 
+const tapped = (slot: number): void => { if (slot === JOKER) tellJoker(); else turn(slot); };
+
 // drag to place, tap to turn
 [...slotEls, jokerEl].forEach((el, slot) => {
-  const tap = () => { if (slot === JOKER) tellJoker(); else turn(slot); };
+  const tap = () => tapped(slot);
   el.addEventListener('pointerdown', (e) => {
     if (drag || ended || sheetOpen() || e.button) return;
     const p = game.tray[slot];
@@ -708,23 +710,24 @@ function tellJoker(): void {
     el.setPointerCapture(e.pointerId);
     el.classList.add('pressed');
   });
-  el.addEventListener('pointermove', (e) => {
-    if (drag?.id !== e.pointerId) return;
-    moveDrag(e);
-    // a second mouse button arrives as a move of the same pointer
-    if (e.button === 2 && e.buttons & 2 && drag.moved) turn(slot);
-  });
-  el.addEventListener('pointerup', (e) => {
-    if (drag?.id !== e.pointerId) return;
-    const { moved } = drag;
-    const g = ghost;
-    cancelDrag();
-    if (g) commit(slot, g.spot); else if (!moved) tap();
-  });
-  el.addEventListener('pointercancel', (e) => { if (drag?.id === e.pointerId) cancelDrag(); });
   // keyboard: Enter or Space turns the piece
   el.addEventListener('click', (e) => { if (e.detail === 0 && !sheetOpen()) tap(); });
 });
+// heard on the window: a click of the right button makes browsers forget which element had the pointer
+window.addEventListener('pointermove', (e) => {
+  if (drag?.id !== e.pointerId) return;
+  moveDrag(e);
+  // a second mouse button arrives as a move of the same pointer
+  if (e.button === 2 && e.buttons & 2 && drag.moved) turn(drag.slot);
+});
+window.addEventListener('pointerup', (e) => {
+  if (drag?.id !== e.pointerId) return;
+  const { moved, slot } = drag;
+  const g = ghost;
+  cancelDrag();
+  if (g) commit(slot, g.spot); else if (!moved) tapped(slot);
+});
+window.addEventListener('pointercancel', (e) => { if (drag?.id === e.pointerId) cancelDrag(); });
 jokerEl.addEventListener('animationend', () => jokerEl.classList.remove('won'));
 // while a piece is held: a second finger, the right button, the wheel or R turns it
 window.addEventListener('pointerdown', (e) => { if (drag?.moved && e.pointerId !== drag.id) turn(drag.slot); });
