@@ -1,4 +1,4 @@
-// Rules of the game (index.html), without any drawing: pieces of 2-6 joined triangles from a fixed set of shapes can be
+// Rules of the game (index.html), without any drawing: pieces of 2-4 joined triangles from a fixed set of shapes can be
 // turned and go anywhere they fit by shape, and four or more joined triangles of one colour leave the board. Scores earn jokers: single
 // triangles that go into any gap. The round ends when no piece in the tray fits and no joker is left.
 import { getLayout, type GridCell } from '../grid';
@@ -14,7 +14,7 @@ export const TILE_POINTS = 3;
 const COLORS = 4;
 const RINGS = 2;
 /**
- * The set of pieces: six shapes, each in two fixed colour layouts, so that a player soon knows them at a glance.
+ * The set of pieces: four shapes, each in two fixed colour layouts, so that a player soon knows them at a glance.
  * at: cells in steps of half a side across and a third of a triangle's height down; the first one points up.
  * clear: two blocks of colour. mixed: colours take turns. No colour has more than three triangles, so none bursts alone.
  */
@@ -23,12 +23,10 @@ export const SHAPES = [
   { name: 'yamuk', at: [[0, 0], [1, -1], [2, 0]], clear: 'AAB', mixed: 'ABA' },
   { name: 'üçgen', at: [[0, 0], [0, 2], [-1, 3], [1, 3]], clear: 'ABBB', mixed: 'ABAA' },
   { name: 'şerit', at: [[0, 0], [1, -1], [2, 0], [3, -1]], clear: 'AABB', mixed: 'ABAB' },
-  { name: 'uzun şerit', at: [[0, 0], [1, -1], [2, 0], [3, -1], [4, 0]], clear: 'AAABB', mixed: 'ABABA' },
-  { name: 'altıgen', at: [[-1, -1], [0, -2], [1, -1], [1, 1], [0, 2], [-1, 1]], clear: 'AAABBB', mixed: 'ABABAB' },
 ];
 /** Share of each shape up to move HOLD, and from move HOLD + RAMP on. */
-const EASY = [2, 4, 2, 1, 0, 0];
-const HARD = [1, 3, 2, 2, 2, 1];
+const EASY = [2, 4, 2, 1];
+const HARD = [1, 3, 3, 3];
 const HOLD = 10;
 const RAMP = 80;
 /** Between these moves the share of mixed layouts grows to MIX. This is what ends rounds. */
@@ -137,7 +135,7 @@ export class FastGame {
     return { id: ++this.ids, up: true, cells, home: look(cells) };
   }
 
-  private randomPiece(most = 6): Piece {
+  private randomPiece(most = Infinity): Piece {
     const t = this.late(HOLD, HOLD + RAMP);
     const share = SHAPES.map((s, i) => (s.at.length <= most ? EASY[i] + (HARD[i] - EASY[i]) * t : 0));
     let x = this.rng() * share.reduce((a, b) => a + b, 0);

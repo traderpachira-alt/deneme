@@ -1,4 +1,4 @@
-# Sheqil: tasarım dokümanı (v0.20)
+# Sheqil: tasarım dokümanı (v0.21)
 
 Tessel'in karo eşleştirme fikrinden esinlenen ama kodu sıfırdan yazılmış bir bulmaca oyunu.
 Tessel'den kod, görsel ya da isim alınmadı.
@@ -7,7 +7,7 @@ Tessel'den kod, görsel ya da isim alınmadı.
 Bir deneme olarak başladı, v0.15'te ana oyun oldu.
 İlk deneme "boşalan tahta" idi (bütün dilimleri kapanan karo kalkıyordu). Karoların kalkması beğenildi ama yer yavaş açılıyor, boşluğa yalnızca aynı karo giriyor, tur bitmiyordu; o deneme kaldırıldı, kodu 76cc6b6 commit'inde. Oyunun kodu `src/hizli/` altında.
 - **Yavaşlığın nedeni üçgen değil, iki kural:** her hamlede tek karo konması ve renk eşleme zorunluluğu. Simülasyonda aynı kurallarla kare de hızlanmadı (patlayan hamle karede %12, üçgende %40-50). Parçalı kuralda üçgen kareden daha gergin: parçalar yukarı ya da aşağı baktığı için sığacak yer daha az.
-- **Kural:** 2-6 üçgenlik, en çok iki renkli parçalar sığdığı her yere konur, renk engeli yok. Parçaya dokununca 60° döner; sürüklerken ikinci parmak, sağ tuş, tekerlek ya da R döndürür. Yalnızca döndürülünce sığan parçanın köşesinde dönme işareti çıkar. Aynı renkten 4 ya da daha çok üçgen birleşince hepsi kalkar. Üç parçanın hiçbiri hiçbir yönde sığmayınca tur biter. Değiştirme, görev ve özel karo yok.
+- **Kural:** 2-4 üçgenlik, en çok iki renkli parçalar sığdığı her yere konur, renk engeli yok. Parçaya dokununca 60° döner; sürüklerken ikinci parmak, sağ tuş, tekerlek ya da R döndürür. Yalnızca döndürülünce sığan parçanın köşesinde dönme işareti çıkar. Aynı renkten 4 ya da daha çok üçgen birleşince hepsi kalkar. Üç parçanın hiçbiri hiçbir yönde sığmayınca tur biter. Değiştirme, görev ve özel karo yok.
 - **Puan:** üçgen başına 3 (dilim başına 1), 6 ve üstü üçgende ×2. Kombo yapısı önceki oyunla aynı: aynı hamlede ek grup +5, seri başına +2 (en çok 10).
 - **Döndürmenin bedeli:** İlk halinden farklı duran parçayla yapılan hamle yarım puan verir (yukarı yuvarlanır). İlk haline ya da aynı görünen bir yöne çevrilirse tam puan. Seri etkilenmez. Döndürme her zaman açıktır, kapatma ayarı denendi ve kaldırıldı.
   - Gösterimi: tepside ve sürüklerken "½" işareti ve sönük renk; patlamada tam puan yazısı ortadan kesilip yerine yarısı çıkar, ışık ve puan topları azalır. İlk döndürmede bir kez "Döndürünce yarım puan" yazar. İlk haline dönen parça parlar ve çan çalar.
@@ -24,11 +24,11 @@ Bir deneme olarak başladı, v0.15'te ana oyun oldu.
 - **Ses** (`src/hizli/sound.ts`): gerçek enstrüman kayıtları (marimba, el çanı, vibrafon, arp, kütük davul), ortak bir oda yankısı. Müzik ve efektler aynı tonda (do majör pentatonik); seride her patlama gamda bir basamak yukarıdan başlar. Parçayı almak ve sürüklemek sessiz.
   - Müzik kayıt değil, sekiz akor üstüne canlı kurulan eşlik. Seri uzadıkça ritim katılır, patlamada kısa süre geri çekilir, giriş ekranında ve tur bitince boğuklaşır. Patlamalardan yaklaşık 13 dB kısık (`MUSIC`).
 - **Zorluk:** Oyuncu kendi hatasıyla kaybetmeli, dayatılan parçayla değil; ama tahta da boş kalmamalı. Tur uzunluğunu ve doluluğu parça boyundan çok renkler belirler.
-  - **Sabit parça takımı** (`SHAPES`): baklava (2), yamuk (3), üçgen ve şerit (4), uzun şerit (5), altıgen (6). Her şeklin iki sabit renk düzeni var: temiz iki blok ve sırayla dizili. Parça hep yatık gelir (düz ya da ters). Amaç, oyuncunun parçayı aramadan tanıması: 60 turda görülen farklı görünüm 339'dan 17'ye indi.
+  - **Sabit parça takımı** (`SHAPES`): baklava (2), yamuk (3), üçgen ve şerit (4). Her şeklin iki sabit renk düzeni var: temiz iki blok ve sırayla dizili. Parça hep yatık gelir (düz ya da ters). Amaç, oyuncunun parçayı aramadan tanıması: 60 turda görülen farklı görünüm 339'dan 11'e indi (v0.20'de uzun şerit ve altıgenle 17 idi). Yalnızca ikililer de denendi: olağan bot 400 hamlede hâlâ kaybetmiyordu.
   - Turları bitiren, sırayla dizili düzenlerdir: 15-80. hamleler arasında artıp parçaların yarısına çıkar (`MIX`). Büyük şekiller 10-90. hamleler arasında çoğalır.
   - Tepside her zaman en çok 3 üçgenlik bir parça bulunur (`SMALL`). İki üçgenlik garanti denendi: parçaların %55'i baklava oluyordu.
   - Tur, ortada takımdan büyük bir şekille açılır.
-- Botlarla (`npx tsx scripts/sim-hizli.ts 30 usual`) tur ortancası, hamle ve puan: aceleci 54 ve 346, olağan 96 ve 668, dikkatli 129 ve 1067. Patlayan hamle oranı %45, %58 ve %61. Botlar hamlelerin yaklaşık %80'inde döndürüyor.
+- Botlarla (`npx tsx scripts/sim-hizli.ts 30 usual`) tur ortancası, hamle ve puan: aceleci 52 ve 317, olağan 96 ve 627, dikkatli 151 ve 1068. Patlayan hamle oranı %43, %56 ve %59. Botlar hamlelerin yaklaşık %80'inde döndürüyor.
 
 # Önceki oyun: 15 bölüm (`bolumler.html`)
 Buradan "Yol haritası"na kadar olan bölümler önceki oyunu anlatır. Duruyor ama geliştirilmiyor.
@@ -251,7 +251,8 @@ Ada temasında kapanan bölgeler küçük birer manzaraya dönüşüyor: Orman b
 17. **v0.17:** daha zor: 400 puanda beşinci renk katılıyor, tek renkli küçük parçalar kalktı, karışık renkler daha erken geliyor. Rekorlar duruyor.
 18. **v0.18:** açık kalan sayfa yeni sürümü kendisi bulup yenileniyor; sürüm numarası giriş ekranında.
 19. **v0.19:** tek üçgenlik parçalar tepsiden kalktı, puan barajlarında joker olarak geliyor.
-20. **v0.20 (bu sürüm):** beşinci renk kalktı; parçalar rastgele değil, altı sabit şekilden geliyor.
+20. **v0.20:** beşinci renk kalktı; parçalar rastgele değil, altı sabit şekilden geliyor.
+21. **v0.21 (bu sürüm):** takım dört şekle indi; uzun şerit ve altıgen kalktı.
 
 ## Ayarlanabilir değerler
 - Oyunun değerleri `src/hizli/rules.ts` dosyasının başında. Aşağıdakiler önceki oyunun.
