@@ -44,7 +44,8 @@ export interface PieceCell { dx: number; dy: number; color: number }
 /** home: how the piece looked when it came. */
 export interface Piece { id: number; up: boolean; cells: PieceCell[]; home: string }
 export interface Spot { keys: string[]; x: number; y: number }
-export interface Group { color: number; keys: string[]; points: number }
+/** whole: what it scores before a turned piece halves it. */
+export interface Group { color: number; keys: string[]; points: number; whole: number }
 export interface Outcome { groups: Group[]; points: number; bonus: number; half: boolean }
 
 const layout = getLayout('tri');
@@ -89,11 +90,15 @@ export class FastGame {
   streak = 0;
   bestStreak = 0;
   burstTiles = 0;
+  /** Moves since the last burst. */
+  protected idle = 0;
   /** Jokers in hand, how many were earned so far, and the score that brings the next one. */
   jokers = 0;
   earned = 0;
-  nextJoker = JOKER_FIRST;
+  nextJoker = this.firstJoker;
   private ids = 0;
+
+  protected get firstJoker(): number { return JOKER_FIRST; }
 
   constructor(seed: string) {
     this.rng = makeRng(`hizli:${seed}`);
@@ -122,9 +127,13 @@ export class FastGame {
     return Math.max(0, Math.min(1, (this.moves - from) / (to - from)));
   }
 
-  private make(shape: (typeof SHAPES)[number]): Piece {
+  protected make(shape: (typeof SHAPES)[number]): Piece {
     const a = Math.floor(this.rng() * COLORS);
     const b = (a + 1 + Math.floor(this.rng() * (COLORS - 1))) % COLORS;
+    return this.build(shape, a, b);
+  }
+
+  protected build(shape: (typeof SHAPES)[number], a: number, b: number): Piece {
     const [x0, y0] = shape.at[0];
     const cells = shape.at.map(([x, y], i) => ({ dx: (x - x0) * STEP_X, dy: (y - y0) * STEP_Y, color: shape.colors[i] === 'A' ? a : b }));
     return { id: ++this.ids, up: true, cells, home: look(cells) };
@@ -228,6 +237,18 @@ export class FastGame {
     return [...seen];
   }
 
+  /** What is one triangle short of bursting, among the groups these triangles are in. */
+  near(keys: string[]): string[][] {
+    const out: string[][] = [];
+    for (const k of keys) if (!out.some((g) => g.includes(k))) out.push(this.group(k));
+    return out.filter((g) => g.length === BURST - 1);
+  }
+
+  /** Does the streak live on after a move that bursts nothing? */
+  protected keepsStreak(): boolean {
+    return false;
+  }
+
   /** What the move would burst and score; the board is left as it was. */
   preview(p: Piece, keys: string[]): Outcome {
     keys.forEach((k, i) => this.board.set(k, p.cells[i].color));
@@ -237,7 +258,8 @@ export class FastGame {
       if (seen.has(k)) continue;
       const g = this.group(k);
       g.forEach((a) => seen.add(a));
-      if (g.length >= BURST) groups.push({ color: this.board.get(k)!, keys: g, points: g.length * TILE_POINTS * (g.length >= BIG ? 2 : 1) });
+      const whole = g.length * TILE_POINTS * (g.length >= BIG ? 2 : 1);
+      if (g.length >= BURST) groups.push({ color: this.board.get(k)!, keys: g, points: whole, whole });
     }
     keys.forEach((k) => this.board.delete(k));
     const half = isTurned(p);
@@ -265,8 +287,9 @@ export class FastGame {
     const out = this.preview(p, keys);
     keys.forEach((k, i) => this.board.set(k, p.cells[i].color));
     for (const g of out.groups) for (const k of g.keys) this.board.delete(k);
-    this.burstTiles += out.groups.reduce((a, g) => a + g.keys.length, 0);
-    this.streak = out.groups.length ? this.streak + 1 : 0;
+    this.burstTiles += new Set(out.groups.flatMap((g) => g.keys)).size;
+    this.idle = out.groups.length ? 0 : this.idle + 1;
+    this.streak = out.groups.length ? this.streak + 1 : this.keepsStreak() ? this.streak : 0;
     this.bestStreak = Math.max(this.bestStreak, this.streak);
     this.score += out.points;
     this.moves++;

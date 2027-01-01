@@ -169,11 +169,29 @@ const ART: ((c: CanvasRenderingContext2D, w: number, h: number) => void)[] = [
   },
 ];
 
-/** The rules as four pictures with a line each. */
-export function helpBody(): HTMLElement {
+/** A full row across a corner of the board, the other pieces under it. */
+const fullRow: (typeof ART)[number] = (c, w, h) => {
+  const u = w / 9.6, top = pieceTris(row(1, 1, 0, 0, 0, 2, 2)), under = pieceTris(row(3, 3, 3));
+  const at = (y: number, m: typeof top, x = w / 2) => (p: { x: number; y: number }) => ({ x: x + (p.x - m.cx) * u, y: y + (p.y - m.cy) * u });
+  paint(c, top.tris, () => ({ s: 1, alpha: 1 }), at(h * 0.34, top), u);
+  paint(c, under.tris, () => ({ s: 1, alpha: 0.45 }), at(h * 0.34 + 1.905 * u, under, w * 0.42), u);
+  c.beginPath();
+  trace(c, top.tris.map((t) => ({ ...t, color: 0 })), at(h * 0.34, top), u);
+  c.strokeStyle = PAPER;
+  c.lineWidth = 2.5;
+  c.stroke();
+};
+
+/** The rules as pictures with a line each. rows: for the trial where full rows burst. */
+export function helpBody(rows = false): HTMLElement {
   const box = document.createElement('div');
   box.className = 'steps';
-  const lines = [
+  const lines = rows ? [
+    ['Yerleştir', 'Sürükle, sığdığı yere bırak. Yer kalmayınca tur biter.'],
+    ['Sırayı doldur', 'Kenardan kenara dolan sıra patlar. Renk fark etmez.'],
+    ['Döndür', 'Dokun, dönsün. Dönen parça yarım puan verir.'],
+    ['Seri yap', 'En geç üç hamlede bir patlat, puanın büyüsün.'],
+  ] : [
     ['Yerleştir', 'Sürükle, sığdığı yere bırak. Yer kalmayınca tur biter.'],
     ['Patlat', 'Aynı renkten 4 üçgen birleşince patlar, yer açılır.'],
     ['Döndür', 'Dokun, dönsün. Dönen parça yarım puan verir.'],
@@ -188,7 +206,7 @@ export function helpBody(): HTMLElement {
     c.textAlign = 'center';
     c.textBaseline = 'middle';
     c.lineCap = c.lineJoin = 'round';
-    ART[i](c, 92, 72);
+    (rows ? [ART[0], fullRow, ART[2], ART[4]] : ART)[i](c, 92, 72);
     box.append(step);
   });
   return box;

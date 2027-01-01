@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="tr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <meta name="theme-color" content="#17283b" />
+    <title>Sheqil: sıra denemesi</title>
+    <meta name="robots" content="noindex" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black" />
+    <meta name="apple-mobile-web-app-title" content="Sheqil sıra" />
+    <meta name="application-name" content="Sheqil" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="preload" href="/fonts/gabarito.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="./src/style.css" />
+    <link rel="stylesheet" href="./src/hizli/style.css" />
+  </head>
+  <body data-screen="home" data-rules="sira">
+    <div id="app">
+      <main id="stage">
+        <canvas id="board"></canvas>
+        <div class="side">
+          <header class="hud">
+            <div class="score-row">
+              <div class="best">
+                <span class="best-row"><svg viewBox="0 0 24 24" aria-hidden="true" class="crown"><path d="M4 18.5 2.8 8l5 3.8L12 5l4.2 6.8 5-3.8L20 18.5Z" fill="currentColor"/></svg><b id="record"></b></span>
+                <span class="best-note"><span id="record-note"></span><span class="streak" id="streak" hidden></span></span>
+              </div>
+              <b id="score">0</b>
+              <button id="btn-menu" class="icon-btn" aria-label="Duraklat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 6v12M15.5 6v12" stroke-width="4"/></svg></button>
+            </div>
+            <div class="track"><i id="record-fill"></i></div>
+          </header>
+        </div>
+        <button id="joker"><i><canvas></canvas><b></b></i><span></span></button>
+      </main>
+      <aside class="tray" aria-label="Parçaların">
+        <div class="slots">
+          <button class="slot" data-slot="0" aria-label="Parça 1"><canvas></canvas><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12a7 7 0 1 1-2.2-5.1M19 3v5h-5"/></svg><i class="chip" aria-hidden="true">½</i></button>
+          <button class="slot" data-slot="1" aria-label="Parça 2"><canvas></canvas><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12a7 7 0 1 1-2.2-5.1M19 3v5h-5"/></svg><i class="chip" aria-hidden="true">½</i></button>
+          <button class="slot" data-slot="2" aria-label="Parça 3"><canvas></canvas><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12a7 7 0 1 1-2.2-5.1M19 3v5h-5"/></svg><i class="chip" aria-hidden="true">½</i></button>
+        </div>
+      </aside>
+    </div>
+    <section id="home" aria-label="Giriş">
+      <span id="version"></span>
+      <header class="brand"><img src="/favicon.svg" alt="" /><h1 aria-label="Sheqil"><i>S</i><i>h</i><i>e</i><i>q</i><i>i</i><i>l</i></h1></header>
+      <div class="home-panel">
+        <div id="home-best"></div>
+        <div id="home-actions"></div>
+        <div id="home-tools"></div>
+      </div>
+    </section>
+    <div id="drag" hidden><canvas></canvas><i class="chip">½</i></div>
+    <div id="modal" hidden>
+      <div class="card" role="dialog" aria-modal="true">
+        <div id="modal-body"></div>
+        <div id="modal-buttons"></div>
+      </div>
+    </div>
+    <script type="module" src="./src/hizli/main.ts"></script>
+  </body>
+</html>

@@ -7,10 +7,14 @@ import { Effects, type Pt } from './effects';
 import { look, refresh } from './update';
 import { version } from '../../game.json';
 import { $, button, closeSheet, helpBody, ICON, openSheet, sheetOpen, sureButton, tools } from './ui';
-import { BIG, BOARD, BURST, FastGame, cellAt, isTurned, TILE_POINTS, type Outcome, type Piece, type Spot } from './rules';
+import { LineGame } from './lines';
+import { BOARD, FastGame, cellAt, isTurned, type Outcome, type Piece, type Spot } from './rules';
 
-const BEST_KEY = 'sheqil.hizli.best4'; // 4: turned pieces score half
-const HELP_KEY = 'sheqil.hizli.help4'; // 4: jokers
+/** sira.html, the trial where full rows burst instead of colours. It keeps its own record. */
+const ROWS = document.body.dataset.rules === 'sira';
+const newGame = (seed: string): FastGame => (ROWS ? new LineGame(seed) : new FastGame(seed));
+const BEST_KEY = ROWS ? 'sheqil.sira.best1' : 'sheqil.hizli.best4'; // 4: turned pieces score half
+const HELP_KEY = ROWS ? 'sheqil.sira.help1' : 'sheqil.hizli.help4'; // 4: jokers
 /** Set once the player has been told on the board what turning costs. */
 const HALF_KEY = 'sheqil.hizli.half';
 
@@ -287,7 +291,8 @@ let boardTop: Pt = { x: 0, y: 0 };
 const PRAISE = ['Güzel!', 'Harika!', 'Muhteşem!', 'İnanılmaz!'];
 /** How good a burst was, 0-4: its size, extra groups and the streak. Only for show; points come from the rules. */
 function praise(tiles: number, groups: number, streak: number): number {
-  const q = tiles + 3 * (groups - 1) + Math.min(6, streak - 1);
+  // a single full row is the ordinary case, whatever its length
+  const q = (ROWS ? 5 + groups - 1 : tiles) + 3 * (groups - 1) + Math.min(6, streak - 1);
   return q >= 13 ? 4 : q >= 10 ? 3 : q >= 8 ? 2 : q >= 6 ? 1 : 0;
 }
 
@@ -316,21 +321,21 @@ function commit(slot: number, spot: Spot): void {
   if (move) {
     if (stay.length) landings.push({ keys: stay, mid: mid(stay), from: now });
     if (!out.groups.length) fx.thump(X(drop.x), Y(drop.y), unit, now);
-    for (const k of stay) {
-      const g = game.group(k);
-      if (g.length === BURST - 1 && !glints.some((l) => l.keys.includes(k))) glints.push({ keys: g, from: now + LAND });
-    }
+    for (const keys of game.near(stay)) glints.push({ keys, from: now + LAND });
   }
 
   let arrive = now;
-  const tiles = out.groups.reduce((a, g) => a + g.keys.length, 0);
+  const tiles = new Set(out.groups.flatMap((g) => g.keys)).size;
+  const gone = new Set<string>();
   const few = tiles > 14 ? 4 : 7;
   for (const g of out.groups) {
     const c = mid(g.keys);
     const px = { x: X(c.x), y: Y(c.y) };
     if (move) {
-      const order = g.keys.map((k) => triOf(k, before.get(k)!)).sort((a, b) => Math.hypot(a.x - drop.x, a.y - drop.y) - Math.hypot(b.x - drop.x, b.y - drop.y));
+      // a triangle where two rows cross goes once
+      const order = g.keys.filter((k) => !gone.has(k)).map((k) => triOf(k, before.get(k)!)).sort((a, b) => Math.hypot(a.x - drop.x, a.y - drop.y) - Math.hypot(b.x - drop.x, b.y - drop.y));
       order.forEach((tri, i) => {
+        gone.add(tri.k);
         const from = now + HOLD + i * STEP;
         const d = Math.hypot(tri.x - c.x, tri.y - c.y) || 1;
         leaving.push({ tri, from, turn: (i % 2 ? 1 : -1) * 0.9 });
@@ -339,8 +344,7 @@ function commit(slot: number, spot: Spot): void {
       fx.blast(px.x, px.y, unit, g.color, out.half ? g.keys.length / 2 : g.keys.length, now + HOLD);
       if (!demo) arrive = fx.orbit(order.slice(0, out.half ? Math.ceil(order.length / 2) : undefined).map((t) => ({ x: X(t.x), y: Y(t.y) })), g.color, now + HOLD + 130);
     }
-    const whole = g.keys.length * TILE_POINTS * (g.keys.length >= BIG ? 2 : 1);
-    if (!demo) fx.text({ ...px, text: `+${out.half && move ? whole : g.points}`, half: out.half && move ? `+${g.points}` : undefined, from: now + (move ? HOLD : 0), size: g.points >= 36 ? 42 : 30, life: out.half ? 1150 : 800, color: PAPER, rise: move ? 30 : 1 });
+    if (!demo) fx.text({ ...px, text: `+${out.half && move ? g.whole : g.points}`, half: out.half && move ? `+${g.points}` : undefined, from: now + (move ? HOLD : 0), size: g.points >= 36 ? 42 : 30, life: out.half ? 1150 : 800, color: PAPER, rise: move ? 30 : 1 });
   }
   const won = game.earned > earned;
   if (tiles && !demo) {
@@ -459,7 +463,7 @@ function view(round: FastGame, screen: 'home' | 'play'): void {
 function start(seed = randomSeed()): void {
   held = null;
   bestAtStart = best;
-  view(new FastGame(seed), 'play');
+  view(newGame(seed), 'play');
 }
 
 /** The play button: a new round, after the rules if they were never seen. */
@@ -482,7 +486,7 @@ function finish(): void {
     if (record && bestAtStart) sound.celebrate(); else sound.over();
     sound.far(true);
     const short = bestAtStart - score;
-    const line = record ? (bestAtStart ? `Eski rekorun ${bestAtStart} idi` : 'İlk rekorun bu') : short ? `Rekora ${short} puan kaldı` : 'Rekorunu yakaladın';
+    const line = record ? (bestAtStart ? `Eski rekorun ${bestAtStart} idi` : 'İlk rekorun bu') : short ? `Rekora ${short} puan kaldı` : score ? 'Rekorunu yakaladın' : 'İlk rekorun seni bekliyor';
     const fact = (n: number, name: string) => `<div><b>${n}</b><span>${name}</span></div>`;
     openSheet(
       `over${record ? ' won' : ''}`,
@@ -510,7 +514,7 @@ function runUp(el: HTMLElement, to: number): void {
 
 function help(then: () => void, label = 'Tamam'): void {
   const done = () => { localStorage.setItem(HELP_KEY, '1'); closeSheet(); then(); };
-  openSheet('help', ['<h2>Nasıl oynanır</h2>', helpBody()], [button(label, '', done, 'primary')], done);
+  openSheet('help', ['<h2>Nasıl oynanır</h2>', helpBody(ROWS)], [button(label, '', done, 'primary')], done);
 }
 
 function pause(): void {
@@ -531,11 +535,11 @@ $('#btn-menu').onclick = pause;
 
 function goHome(): void {
   held = !ended && !demo && game.moves ? { game, bestAtStart } : null;
-  $('#home-best').innerHTML = best ? `${ICON.crown}<b>${best}</b><span>Rekor</span>` : '<p>Aynı renkten dört üçgeni birleştir, patlat.</p>';
+  $('#home-best').innerHTML = best ? `${ICON.crown}<b>${best}</b><span>Rekor</span>` : `<p>${ROWS ? 'Bir sırayı baştan sona doldur, patlat.' : 'Aynı renkten dört üçgeni birleştir, patlat.'}</p>`;
   $('#home-actions').replaceChildren(...(held
     ? [button('Devam et', ICON.play, resume, 'primary'), sureButton('Yeni oyun', 'Emin misin?', ICON.again, play)]
     : [button('Oyna', ICON.play, play, 'primary')]));
-  view(new FastGame(randomSeed()), 'home');
+  view(newGame(randomSeed()), 'home');
   // without motion: a still picture of a round
   if (calm.matches) for (let i = 0; i < 9; i++) demoMove();
   else demoTimer = window.setTimeout(demoStep, 900);
@@ -569,7 +573,7 @@ function demoMove(): void {
 function demoStep(): void {
   if (!demo) return;
   if (!document.hidden && !sheetOpen()) {
-    if (game.moves > 40 || game.stuck) view(new FastGame(randomSeed()), 'home');
+    if (game.moves > 40 || game.stuck) view(newGame(randomSeed()), 'home');
     else demoMove();
   }
   demoTimer = window.setTimeout(demoStep, 1150);
@@ -747,7 +751,7 @@ window.addEventListener('resize', layoutBoard);
 new ResizeObserver(layoutBoard).observe(stage);
 
 usePalette('tri');
-$('#version').textContent = `v${version}`;
+$('#version').textContent = `${ROWS ? 'Sıra denemesi ' : ''}v${version}`;
 $('#home-tools').append(tools(() => help(() => {})));
 goHome();
 /** Nothing to lose: the first screen, with no round waiting and nothing open. */

@@ -1,4 +1,4 @@
-# Sheqil: tasarım dokümanı (v0.22)
+# Sheqil: tasarım dokümanı (v0.23)
 
 Tessel'in karo eşleştirme fikrinden esinlenen ama kodu sıfırdan yazılmış bir bulmaca oyunu.
 Tessel'den kod, görsel ya da isim alınmadı.
@@ -29,6 +29,14 @@ Bir deneme olarak başladı, v0.15'te ana oyun oldu.
   - Tepside her zaman en çok 3 üçgenlik bir parça bulunur (`SMALL`). İki üçgenlik garanti denendi: parçaların %55'i baklava oluyordu.
   - Tur, ortada takımdan büyük bir şekille açılır.
 - Botlar: `npx tsx scripts/sim-hizli.ts 30 usual`. Tur ortancası, hamle ve puan: aceleci 73 ve 434; olağan ve dikkatli 400 hamlede hâlâ oynuyor. Patlayan hamle oranı %53, %73 ve %72.
+
+## Deneme: sıra (`sira.html`)
+Ana oyunun yanında duran çatal. Tahta, parçalar, döndürme, ekranlar ve sesler ortak; kural `src/hizli/lines.ts` içinde, rekoru ayrı (`sheqil.sira.best1`).
+- **Kural:** Kenardan kenara dolan sıra patlar. Altıgende sıralar üç yönde uzanır: her yönde 6, toplam 18 sıra, 7-11 üçgen uzunluğunda. Her üçgen üç sıranın parçasıdır.
+- **Renk** patlatmaz; her şeklin kendi rengi vardır ve şekli tanımaya yarar.
+- **Puan:** sıradaki üçgen başına 2; iki sıranın kesiştiği üçgen ikisinde de sayılır. Ek sıra +5, seri +2 (en çok 10), dönen parça yarım. Hamlelerin yaklaşık üçte biri patlattığı için seri, arada iki boş hamleyi kaldırır.
+- **Joker yok:** Jokerle olağan bot 400 hamlede kaybetmiyordu. Jokersiz tur ortancası: aceleci 57, olağan 120, dikkatli 255 hamle; patlayan hamle %27, %35 ve %38 (`npx tsx scripts/sim-hizli.ts 40 usual sira`).
+- **Denenip alınmayanlar:** uzun şerit ve altıgen de eklenince olağan tur 40 hamleye iniyor; döndürme olmadan 31'e. Yalnızca 1-3 üçgenlik parçalarla tur bitmiyor.
 
 # Önceki oyun: 15 bölüm (`bolumler.html`)
 Buradan "Yol haritası"na kadar olan bölümler önceki oyunu anlatır. Duruyor ama geliştirilmiyor.
@@ -253,7 +261,8 @@ Ada temasında kapanan bölgeler küçük birer manzaraya dönüşüyor: Orman b
 19. **v0.19:** tek üçgenlik parçalar tepsiden kalktı, puan barajlarında joker olarak geliyor.
 20. **v0.20:** beşinci renk kalktı; parçalar rastgele değil, altı sabit şekilden geliyor.
 21. **v0.21:** takım dört şekle indi; uzun şerit ve altıgen kalktı.
-22. **v0.22 (bu sürüm):** her parça tam iki renk kesiti; renklerin sırayla dizildiği düzenler kalktı. Masaüstünde sağ tuşla döndürülen parça artık bırakılınca oturuyor.
+22. **v0.22:** her parça tam iki renk kesiti; renklerin sırayla dizildiği düzenler kalktı. Masaüstünde sağ tuşla döndürülen parça artık bırakılınca oturuyor.
+23. **v0.23 (bu sürüm):** ayrı sayfada sıra denemesi (`sira.html`); ana oyunun kuralları aynı.
 
 ## Ayarlanabilir değerler
 - Oyunun değerleri `src/hizli/rules.ts` dosyasının başında. Aşağıdakiler önceki oyunun.

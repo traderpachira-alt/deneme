@@ -2,7 +2,7 @@
 // the page looks for a newer build itself: at start, on every return to it, and on the way to the first screen.
 
 /** This build's script; its name changes with every build. Empty while developing. */
-const OWN = document.querySelector('script[type="module"][src*="assets/"]')?.getAttribute('src')?.split('/').pop() ?? '';
+const OWN = document.querySelector('script[type="module"][src*="assets/index-"]')?.getAttribute('src')?.split('/').pop() ?? '';
 /** The build already loaded for, so that a stale copy on the way can never cause a loop. */
 const TRIED = 'sheqil.update';
 const PAUSE = 20_000;
